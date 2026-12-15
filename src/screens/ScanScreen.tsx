@@ -1,0 +1,812 @@
+import React, { useMemo, useState } from 'react';
+import {
+  ActivityIndicator,
+  Image,
+  Platform,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+} from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
+import * as ImagePicker from 'expo-image-picker';
+import * as ImageManipulator from 'expo-image-manipulator';
+import { FoodItemRow } from '../components/FoodItemRow';
+import {
+  buildScannedFoodItem,
+  lookupBarcodeOpenFoodFacts,
+  recalcItemGrams,
+  searchLocalFoods,
+  searchOpenFoodFactsApi,
+  searchUsdaFdcApi,
+  sumMealTotals,
+} from '../core/nutritionDb';
+import { analyzeMealPhoto, buildOfflineDemoScan, FREE_LLM_PROVIDERS } from '../core/photoAnalyzer';
+import { persistNutritionCache } from '../storage/store';
+import { COLORS, SHADOW } from '../theme/colors';
+import {
+  LlmSettings,
+  MealEntry,
+  MealType,
+  NutritionPer100g,
+  ScannedFoodItem,
+} from '../types';
+
+type ScanMode = 'photo' | 'search' | 'barcode';
+
+interface ScanScreenProps {
+  selectedDate: string;
+  llmSettings: LlmSettings;
+  onSaveMeal: (meal: MealEntry) => void;
+  onOpenSettings: () => void;
+}
+
+const MEAL_TYPES: { id: MealType; label: string }[] = [
+  { id: 'breakfast', label: 'Breakfast' },
+  { id: 'lunch', label: 'Lunch' },
+  { id: 'dinner', label: 'Dinner' },
+  { id: 'snack', label: 'Snack' },
+];
+
+function guessDefaultMealType(): MealType {
+  const hour = new Date().getHours();
+  if (hour < 11) return 'breakfast';
+  if (hour < 15) return 'lunch';
+  if (hour < 21) return 'dinner';
+  return 'snack';
+}
+
+export const ScanScreen: React.FC<ScanScreenProps> = ({
+  selectedDate,
+  llmSettings,
+  onSaveMeal,
+  onOpenSettings,
+}) => {
+  const [mode, setMode] = useState<ScanMode>('photo');
+  const [mealTitle, setMealTitle] = useState('Scanned Meal');
+  const [mealType, setMealType] = useState<MealType>(guessDefaultMealType);
+  const [photoUri, setPhotoUri] = useState<string | undefined>(undefined);
+  const [items, setItems] = useState<ScannedFoodItem[]>([]);
+  const [tokensUsed, setTokensUsed] = useState(0);
+  const [scanNotes, setScanNotes] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+
+  // 0-token search state
+  const [searchQuery, setSearchQuery] = useState('');
+  const [onlineResults, setOnlineResults] = useState<NutritionPer100g[]>([]);
+  const [searchingOnline, setSearchingOnline] = useState(false);
+
+  // 0-token barcode state
+  const [barcodeInput, setBarcodeInput] = useState('');
+
+  const localResults = useMemo(() => searchLocalFoods(searchQuery, 10), [searchQuery]);
+  const totals = useMemo(() => sumMealTotals(items), [items]);
+  const hasApiKey = llmSettings.apiKey.trim().length > 0;
+
+  async function compressAndAnalyze(uri: string, fallbackBase64?: string | null) {
+    setBusy(true);
+    setErrorMsg(null);
+    setScanNotes(null);
+    setPhotoUri(uri);
+
+    try {
+      let base64 = fallbackBase64 ?? '';
+      // Resize to 512px max width JPEG 0.72 to cut image token usage by ~75%
+      if (Platform.OS !== 'web') {
+        const manipulated = await ImageManipulator.manipulateAsync(
+          uri,
+          [{ resize: { width: 512 } }],
+          { compress: 0.72, format: ImageManipulator.SaveFormat.JPEG, base64: true }
+        );
+        if (manipulated.base64) {
+          base64 = manipulated.base64;
+        }
+      }
+
+      const result = await analyzeMealPhoto(base64, llmSettings);
+      await persistNutritionCache();
+
+      setMealTitle(result.mealTitle);
+      setItems(result.items);
+      setTokensUsed(result.tokensUsed);
+      setScanNotes(
+        result.notes ??
+          `Analyzed via ${result.providerUsed} • ${result.tokensUsed} tokens • ${Math.round(
+            result.groundedRatio * 100
+          )}% USDA/OFF grounded`
+      );
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Failed to analyze photo.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handlePickPhoto(fromCamera: boolean) {
+    setErrorMsg(null);
+    try {
+      if (fromCamera) {
+        const perm = await ImagePicker.requestCameraPermissionsAsync();
+        if (!perm.granted) {
+          setErrorMsg('Camera permission is required to snap a meal photo.');
+          return;
+        }
+        const picked = await ImagePicker.launchCameraAsync({
+          mediaTypes: ['images'],
+          quality: 0.7,
+          base64: true,
+        });
+        if (!picked.canceled && picked.assets[0]) {
+          await compressAndAnalyze(picked.assets[0].uri, picked.assets[0].base64);
+        }
+      } else {
+        const picked = await ImagePicker.launchImageLibraryAsync({
+          mediaTypes: ['images'],
+          quality: 0.7,
+          base64: true,
+        });
+        if (!picked.canceled && picked.assets[0]) {
+          await compressAndAnalyze(picked.assets[0].uri, picked.assets[0].base64);
+        }
+      }
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Could not open image picker.');
+    }
+  }
+
+  async function handleDemoScan() {
+    setBusy(true);
+    setErrorMsg(null);
+    try {
+      const demo = await buildOfflineDemoScan();
+      setMealTitle(demo.mealTitle);
+      setItems(demo.items);
+      setTokensUsed(0);
+      setPhotoUri(undefined);
+      setScanNotes(demo.notes ?? null);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleOnlineSearch() {
+    const q = searchQuery.trim();
+    if (!q) return;
+    setSearchingOnline(true);
+    setErrorMsg(null);
+    try {
+      const [usda, off] = await Promise.all([
+        searchUsdaFdcApi(q, llmSettings.usdaApiKey, 5),
+        searchOpenFoodFactsApi(q, 5),
+      ]);
+      setOnlineResults([...usda, ...off]);
+      if (usda.length === 0 && off.length === 0) {
+        setErrorMsg('No public USDA or Open Food Facts matches found for that query.');
+      }
+    } finally {
+      setSearchingOnline(false);
+    }
+  }
+
+  async function handleBarcodeLookup() {
+    const code = barcodeInput.trim();
+    if (!code) return;
+    setBusy(true);
+    setErrorMsg(null);
+    try {
+      const found = await lookupBarcodeOpenFoodFacts(code);
+      if (!found) {
+        setErrorMsg('Barcode not found in Open Food Facts. Try 0-token Search instead.');
+        return;
+      }
+      await persistNutritionCache();
+      addNutritionEntry(found, 100);
+      setBarcodeInput('');
+      setScanNotes(`Matched "${found.name}" via Open Food Facts (0 tokens)`);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function addNutritionEntry(entry: NutritionPer100g, defaultGrams = 100) {
+    const item = buildScannedFoodItem({
+      id: `item-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      name: entry.name,
+      grams: defaultGrams,
+      per100g: entry,
+      confidence: 0.98,
+    });
+    setItems((prev) => [...prev, item]);
+    if (items.length === 0 && mealTitle === 'Scanned Meal') {
+      setMealTitle(entry.name);
+    }
+  }
+
+  function handleUpdateGrams(id: string, grams: number) {
+    setItems((prev) => prev.map((it) => (it.id === id ? recalcItemGrams(it, grams) : it)));
+  }
+
+  function handleRemoveItem(id: string) {
+    setItems((prev) => prev.filter((it) => it.id !== id));
+  }
+
+  function handleCommitMeal() {
+    if (items.length === 0) return;
+    const entry: MealEntry = {
+      id: `meal-${Date.now()}`,
+      date: selectedDate,
+      timestamp: Date.now(),
+      mealType,
+      title: mealTitle.trim() || 'Meal',
+      photoUri,
+      items,
+      totalCalories: totals.totalCalories,
+      totalMacros: totals.totalMacros,
+      tokensUsed,
+      groundedRatio: totals.groundedRatio,
+    };
+    onSaveMeal(entry);
+    // Reset draft
+    setItems([]);
+    setPhotoUri(undefined);
+    setMealTitle('Scanned Meal');
+    setTokensUsed(0);
+    setScanNotes(null);
+  }
+
+  return (
+    <ScrollView
+      style={styles.scroll}
+      contentContainerStyle={styles.content}
+      keyboardShouldPersistTaps="handled"
+      showsVerticalScrollIndicator={false}
+    >
+      <Text style={styles.screenTitle}>Log a Meal</Text>
+      <Text style={styles.screenSub}>
+        1 photo + deterministic USDA & Open Food Facts grounding
+      </Text>
+
+      {/* Mode Switcher */}
+      <View style={styles.modeTabs}>
+        {(
+          [
+            { id: 'photo', label: '1-Photo AI', icon: 'camera-outline' },
+            { id: 'search', label: '0-Token Search', icon: 'search-outline' },
+            { id: 'barcode', label: 'Barcode', icon: 'barcode-outline' },
+          ] as const
+        ).map((tab) => {
+          const active = mode === tab.id;
+          return (
+            <Pressable
+              key={tab.id}
+              style={[styles.modeTab, active && styles.modeTabActive]}
+              onPress={() => setMode(tab.id)}
+            >
+              <Ionicons
+                name={tab.icon}
+                size={16}
+                color={active ? '#FFFFFF' : COLORS.textSecondary}
+              />
+              <Text style={[styles.modeTabText, active && styles.modeTabTextActive]}>
+                {tab.label}
+              </Text>
+            </Pressable>
+          );
+        })}
+      </View>
+
+      {/* Mode 1: 1-Photo AI */}
+      {mode === 'photo' && (
+        <View style={[styles.card, SHADOW.card]}>
+          <View style={styles.providerRow}>
+            <Text style={styles.providerLabel}>
+              {hasApiKey
+                ? `Engine: ${FREE_LLM_PROVIDERS[llmSettings.provider].label}`
+                : 'No free LLM key set (Demo + 0-token USDA active)'}
+            </Text>
+            <Pressable onPress={onOpenSettings}>
+              <Text style={styles.linkText}>{hasApiKey ? 'Change' : 'Add Free Key'}</Text>
+            </Pressable>
+          </View>
+
+          {photoUri && (
+            <Image source={{ uri: photoUri }} style={styles.previewImage} resizeMode="cover" />
+          )}
+
+          <View style={styles.photoActions}>
+            <Pressable
+              style={[styles.photoBtn, styles.photoBtnPrimary]}
+              onPress={() => handlePickPhoto(true)}
+              disabled={busy}
+            >
+              <Ionicons name="camera" size={20} color="#FFFFFF" />
+              <Text style={styles.photoBtnPrimaryText}>Take 1 Photo</Text>
+            </Pressable>
+
+            <Pressable
+              style={[styles.photoBtn, styles.photoBtnSecondary]}
+              onPress={() => handlePickPhoto(false)}
+              disabled={busy}
+            >
+              <Ionicons name="images-outline" size={20} color={COLORS.text} />
+              <Text style={styles.photoBtnSecondaryText}>Upload Photo</Text>
+            </Pressable>
+          </View>
+
+          <Pressable style={styles.demoBtn} onPress={handleDemoScan} disabled={busy}>
+            <Ionicons name="sparkles-outline" size={16} color={COLORS.primaryDark} />
+            <Text style={styles.demoBtnText}>
+              Try Instant USDA-Grounded Demo Scan (0 tokens)
+            </Text>
+          </Pressable>
+        </View>
+      )}
+
+      {/* Mode 2: 0-Token Public Search */}
+      {mode === 'search' && (
+        <View style={[styles.card, SHADOW.card]}>
+          <Text style={styles.cardLabel}>
+            Search bundled USDA + live USDA FDC & Open Food Facts (0 LLM tokens)
+          </Text>
+          <View style={styles.searchRow}>
+            <TextInput
+              style={styles.input}
+              placeholder="e.g. grilled salmon, avocado, oats..."
+              placeholderTextColor={COLORS.textMuted}
+              value={searchQuery}
+              onChangeText={(txt) => {
+                setSearchQuery(txt);
+                setOnlineResults([]);
+              }}
+              onSubmitEditing={handleOnlineSearch}
+            />
+            <Pressable
+              style={styles.searchOnlineBtn}
+              onPress={handleOnlineSearch}
+              disabled={searchingOnline}
+            >
+              {searchingOnline ? (
+                <ActivityIndicator color="#FFFFFF" size="small" />
+              ) : (
+                <Text style={styles.searchOnlineText}>Online</Text>
+              )}
+            </Pressable>
+          </View>
+
+          {(onlineResults.length > 0 ? onlineResults : localResults).map((entry, idx) => (
+            <Pressable
+              key={`${entry.name}-${idx}`}
+              style={styles.searchResultRow}
+              onPress={() => addNutritionEntry(entry, 100)}
+            >
+              <View style={{ flex: 1 }}>
+                <Text style={styles.searchResultName} numberOfLines={1}>
+                  {entry.name}
+                </Text>
+                <Text style={styles.searchResultSub}>
+                  {entry.calories} kcal / 100g • P {entry.proteinG}g · C {entry.carbsG}g · F{' '}
+                  {entry.fatG}g
+                </Text>
+              </View>
+              <Ionicons name="add-circle" size={24} color={COLORS.primary} />
+            </Pressable>
+          ))}
+        </View>
+      )}
+
+      {/* Mode 3: 0-Token Barcode */}
+      {mode === 'barcode' && (
+        <View style={[styles.card, SHADOW.card]}>
+          <Text style={styles.cardLabel}>
+            Enter UPC / EAN barcode to fetch exact nutrition from Open Food Facts (0 tokens)
+          </Text>
+          <View style={styles.searchRow}>
+            <TextInput
+              style={styles.input}
+              placeholder="e.g. 0016000275287"
+              placeholderTextColor={COLORS.textMuted}
+              keyboardType="numeric"
+              value={barcodeInput}
+              onChangeText={setBarcodeInput}
+              onSubmitEditing={handleBarcodeLookup}
+            />
+            <Pressable style={styles.searchOnlineBtn} onPress={handleBarcodeLookup} disabled={busy}>
+              <Text style={styles.searchOnlineText}>Lookup</Text>
+            </Pressable>
+          </View>
+        </View>
+      )}
+
+      {busy && (
+        <View style={styles.loadingBox}>
+          <ActivityIndicator size="small" color={COLORS.primary} />
+          <Text style={styles.loadingText}>
+            Detecting items & grounding calories against USDA database...
+          </Text>
+        </View>
+      )}
+
+      {errorMsg && (
+        <View style={styles.errorBox}>
+          <Text style={styles.errorText}>{errorMsg}</Text>
+        </View>
+      )}
+
+      {scanNotes && (
+        <View style={styles.noteBox}>
+          <Ionicons name="checkmark-circle" size={16} color={COLORS.primaryDark} />
+          <Text style={styles.noteText}>{scanNotes}</Text>
+        </View>
+      )}
+
+      {/* Editable Meal Breakdown */}
+      {items.length > 0 && (
+        <View style={styles.breakdownSection}>
+          <View style={styles.breakdownHeader}>
+            <Text style={styles.breakdownTitle}>Meal Breakdown (Fine-tune grams)</Text>
+            <Text style={styles.breakdownTotal}>{totals.totalCalories} kcal</Text>
+          </View>
+
+          <TextInput
+            style={styles.titleInput}
+            value={mealTitle}
+            onChangeText={setMealTitle}
+            placeholder="Meal name"
+            placeholderTextColor={COLORS.textMuted}
+          />
+
+          <View style={styles.mealTypeRow}>
+            {MEAL_TYPES.map((mt) => {
+              const active = mealType === mt.id;
+              return (
+                <Pressable
+                  key={mt.id}
+                  style={[styles.mealTypeChip, active && styles.mealTypeChipActive]}
+                  onPress={() => setMealType(mt.id)}
+                >
+                  <Text
+                    style={[styles.mealTypeChipText, active && styles.mealTypeChipTextActive]}
+                  >
+                    {mt.label}
+                  </Text>
+                </Pressable>
+              );
+            })}
+          </View>
+
+          {items.map((item) => (
+            <FoodItemRow
+              key={item.id}
+              item={item}
+              onChangeGrams={(g) => handleUpdateGrams(item.id, g)}
+              onRemove={() => handleRemoveItem(item.id)}
+            />
+          ))}
+
+          <View style={styles.summaryStrip}>
+            <Text style={styles.summaryStripText}>
+              Total: {totals.totalCalories} kcal • P {totals.totalMacros.proteinG}g · C{' '}
+              {totals.totalMacros.carbsG}g · F {totals.totalMacros.fatG}g
+            </Text>
+            <Text style={styles.summaryStripSub}>
+              {Math.round(totals.groundedRatio * 100)}% verified via USDA / Open Food Facts
+            </Text>
+          </View>
+
+          <Pressable style={styles.saveBtn} onPress={handleCommitMeal}>
+            <Ionicons name="checkmark-circle" size={20} color="#FFFFFF" />
+            <Text style={styles.saveBtnText}>
+              Save {totals.totalCalories} kcal to Log
+            </Text>
+          </Pressable>
+        </View>
+      )}
+    </ScrollView>
+  );
+};
+
+const styles = StyleSheet.create({
+  scroll: {
+    flex: 1,
+    backgroundColor: COLORS.bg,
+  },
+  content: {
+    padding: 16,
+    paddingBottom: 36,
+    gap: 12,
+  },
+  screenTitle: {
+    fontSize: 22,
+    fontWeight: '900',
+    color: COLORS.text,
+  },
+  screenSub: {
+    fontSize: 13,
+    color: COLORS.textSecondary,
+    marginTop: -6,
+  },
+  modeTabs: {
+    flexDirection: 'row',
+    backgroundColor: COLORS.surfaceSubtle,
+    borderRadius: 14,
+    padding: 4,
+    gap: 4,
+  },
+  modeTab: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 5,
+    paddingVertical: 9,
+    borderRadius: 10,
+  },
+  modeTabActive: {
+    backgroundColor: COLORS.text,
+  },
+  modeTabText: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: COLORS.textSecondary,
+  },
+  modeTabTextActive: {
+    color: '#FFFFFF',
+  },
+  card: {
+    backgroundColor: COLORS.surface,
+    borderRadius: 18,
+    padding: 14,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    gap: 12,
+  },
+  providerRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    gap: 8,
+  },
+  providerLabel: {
+    flex: 1,
+    fontSize: 12,
+    color: COLORS.textSecondary,
+    fontWeight: '600',
+  },
+  linkText: {
+    fontSize: 12,
+    fontWeight: '800',
+    color: COLORS.primary,
+  },
+  previewImage: {
+    width: '100%',
+    height: 190,
+    borderRadius: 12,
+    backgroundColor: COLORS.surfaceSubtle,
+  },
+  photoActions: {
+    flexDirection: 'row',
+    gap: 10,
+  },
+  photoBtn: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 7,
+    paddingVertical: 13,
+    borderRadius: 12,
+  },
+  photoBtnPrimary: {
+    backgroundColor: COLORS.primary,
+  },
+  photoBtnPrimaryText: {
+    color: '#FFFFFF',
+    fontSize: 14,
+    fontWeight: '800',
+  },
+  photoBtnSecondary: {
+    backgroundColor: COLORS.surfaceSubtle,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+  },
+  photoBtnSecondaryText: {
+    color: COLORS.text,
+    fontSize: 14,
+    fontWeight: '700',
+  },
+  demoBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    backgroundColor: COLORS.primarySoft,
+    borderWidth: 1,
+    borderColor: COLORS.primaryBorder,
+    borderRadius: 10,
+    paddingVertical: 10,
+    paddingHorizontal: 12,
+  },
+  demoBtnText: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: COLORS.primaryDark,
+  },
+  cardLabel: {
+    fontSize: 12,
+    color: COLORS.textSecondary,
+    fontWeight: '600',
+  },
+  searchRow: {
+    flexDirection: 'row',
+    gap: 8,
+  },
+  input: {
+    flex: 1,
+    backgroundColor: COLORS.bg,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    borderRadius: 10,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    fontSize: 14,
+    color: COLORS.text,
+  },
+  searchOnlineBtn: {
+    backgroundColor: COLORS.text,
+    borderRadius: 10,
+    paddingHorizontal: 16,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  searchOnlineText: {
+    color: '#FFFFFF',
+    fontSize: 13,
+    fontWeight: '700',
+  },
+  searchResultRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingVertical: 9,
+    borderTopWidth: 1,
+    borderTopColor: COLORS.border,
+    gap: 10,
+  },
+  searchResultName: {
+    fontSize: 14,
+    fontWeight: '700',
+    color: COLORS.text,
+  },
+  searchResultSub: {
+    fontSize: 12,
+    color: COLORS.textSecondary,
+    marginTop: 1,
+  },
+  loadingBox: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    backgroundColor: COLORS.surface,
+    padding: 12,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+  },
+  loadingText: {
+    fontSize: 13,
+    color: COLORS.textSecondary,
+    flex: 1,
+  },
+  errorBox: {
+    backgroundColor: COLORS.dangerSoft,
+    borderRadius: 12,
+    padding: 12,
+  },
+  errorText: {
+    fontSize: 13,
+    color: COLORS.danger,
+    fontWeight: '600',
+  },
+  noteBox: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    backgroundColor: COLORS.primarySoft,
+    borderRadius: 12,
+    padding: 10,
+  },
+  noteText: {
+    flex: 1,
+    fontSize: 12,
+    color: COLORS.primaryDark,
+    fontWeight: '600',
+  },
+  breakdownSection: {
+    marginTop: 4,
+    gap: 10,
+  },
+  breakdownHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'baseline',
+  },
+  breakdownTitle: {
+    fontSize: 15,
+    fontWeight: '800',
+    color: COLORS.text,
+  },
+  breakdownTotal: {
+    fontSize: 18,
+    fontWeight: '900',
+    color: COLORS.primary,
+  },
+  titleInput: {
+    backgroundColor: COLORS.surface,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    borderRadius: 12,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    fontSize: 15,
+    fontWeight: '700',
+    color: COLORS.text,
+  },
+  mealTypeRow: {
+    flexDirection: 'row',
+    gap: 6,
+  },
+  mealTypeChip: {
+    flex: 1,
+    paddingVertical: 8,
+    borderRadius: 10,
+    backgroundColor: COLORS.surface,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    alignItems: 'center',
+  },
+  mealTypeChipActive: {
+    backgroundColor: COLORS.primarySoft,
+    borderColor: COLORS.primary,
+  },
+  mealTypeChipText: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: COLORS.textSecondary,
+  },
+  mealTypeChipTextActive: {
+    color: COLORS.primaryDark,
+  },
+  summaryStrip: {
+    backgroundColor: COLORS.surfaceSubtle,
+    borderRadius: 12,
+    padding: 12,
+    alignItems: 'center',
+  },
+  summaryStripText: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: COLORS.text,
+  },
+  summaryStripSub: {
+    fontSize: 11,
+    color: COLORS.primaryDark,
+    fontWeight: '600',
+    marginTop: 2,
+  },
+  saveBtn: {
+    backgroundColor: COLORS.primary,
+    borderRadius: 14,
+    paddingVertical: 15,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+  },
+  saveBtnText: {
+    color: '#FFFFFF',
+    fontSize: 16,
+    fontWeight: '800',
+  },
+});

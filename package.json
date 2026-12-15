@@ -1,0 +1,36 @@
+{
+  "name": "calpalx",
+  "version": "1.0.0",
+  "description": "CalPalX — Simple 1-photo calorie tracker grounded in USDA & Open Food Facts data using free vision LLMs, with BMR, deficit, and time-to-goal-weight tracking.",
+  "main": "index.ts",
+  "scripts": {
+    "start": "expo start",
+    "android": "expo start --android",
+    "ios": "expo start --ios",
+    "web": "expo start --web",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@expo/metro-runtime": "~5.0.4",
+    "@expo/vector-icons": "^14.1.0",
+    "@react-native-async-storage/async-storage": "2.1.2",
+    "expo": "~53.0.9",
+    "expo-camera": "~16.1.6",
+    "expo-image-manipulator": "~13.1.5",
+    "expo-image-picker": "~16.1.4",
+    "expo-status-bar": "~2.2.3",
+    "react": "19.0.0",
+    "react-dom": "19.0.0",
+    "react-native": "0.79.2",
+    "react-native-safe-area-context": "5.4.0",
+    "react-native-svg": "15.11.2",
+    "react-native-web": "^0.20.0"
+  },
+  "devDependencies": {
+    "@types/react": "~19.0.10",
+    "typescript": "~5.8.3",
+    "vitest": "^3.1.4"
+  },
+  "private": true
+}

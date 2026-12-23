@@ -8,6 +8,9 @@
     "android": "expo start --android",
     "ios": "expo start --ios",
     "web": "expo start --web",
+    "export:android": "expo export --platform android",
+    "build:android:apk": "npx eas-cli build --platform android --profile preview",
+    "build:android:play": "npx eas-cli build --platform android --profile production",
     "typecheck": "tsc --noEmit",
     "test": "vitest run"
   },

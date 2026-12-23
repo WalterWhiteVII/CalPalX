@@ -11,6 +11,7 @@ import {
   View,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import { CameraView, useCameraPermissions } from 'expo-camera';
 import * as ImagePicker from 'expo-image-picker';
 import * as ImageManipulator from 'expo-image-manipulator';
 import { FoodItemRow } from '../components/FoodItemRow';
@@ -95,8 +96,10 @@ export const ScanScreen: React.FC<ScanScreenProps> = ({
   const [onlineResults, setOnlineResults] = useState<NutritionPer100g[]>([]);
   const [searchingOnline, setSearchingOnline] = useState(false);
 
-  // 0-token barcode state
+  // 0-token barcode state (manual + live native camera scanner on Android/iOS)
   const [barcodeInput, setBarcodeInput] = useState('');
+  const [cameraBarcodeOpen, setCameraBarcodeOpen] = useState(false);
+  const [cameraPerm, requestCameraPerm] = useCameraPermissions();
 
   const localResults = useMemo(() => searchLocalFoods(searchQuery, 10), [searchQuery]);
   const totals = useMemo(() => sumMealTotals(items), [items]);
@@ -241,15 +244,16 @@ export const ScanScreen: React.FC<ScanScreenProps> = ({
     }
   }
 
-  async function handleBarcodeLookup() {
-    const code = barcodeInput.trim();
+  async function handleBarcodeLookup(overrideCode?: string) {
+    const code = (overrideCode ?? barcodeInput).trim();
     if (!code) return;
+    setCameraBarcodeOpen(false);
     setBusy(true);
     setErrorMsg(null);
     try {
       const found = await lookupBarcodeOpenFoodFacts(code);
       if (!found) {
-        setErrorMsg('Barcode not found in Open Food Facts. Try 0-token Search instead.');
+        setErrorMsg(`Barcode "${code}" not found in Open Food Facts. Try 0-token Search instead.`);
         return;
       }
       await persistNutritionCache();
@@ -259,6 +263,18 @@ export const ScanScreen: React.FC<ScanScreenProps> = ({
     } finally {
       setBusy(false);
     }
+  }
+
+  async function handleOpenBarcodeCamera() {
+    setErrorMsg(null);
+    if (!cameraPerm?.granted) {
+      const granted = await requestCameraPerm();
+      if (!granted.granted) {
+        setErrorMsg('Camera permission is required to scan barcodes.');
+        return;
+      }
+    }
+    setCameraBarcodeOpen(true);
   }
 
   function addNutritionEntry(
@@ -504,12 +520,48 @@ export const ScanScreen: React.FC<ScanScreenProps> = ({
         </View>
       )}
 
-      {/* Mode 3: 0-Token Barcode */}
+      {/* Mode 3: 0-Token Barcode (Native Camera + Manual UPC/EAN) */}
       {mode === 'barcode' && (
         <View style={[styles.card, SHADOW.card]}>
           <Text style={styles.cardLabel}>
-            Enter UPC / EAN barcode to fetch exact nutrition from Open Food Facts (0 tokens)
+            Scan a package barcode or type the UPC/EAN to fetch exact labels from Open Food Facts
+            (0 tokens)
           </Text>
+
+          {Platform.OS !== 'web' && (
+            cameraBarcodeOpen ? (
+              <View style={styles.barcodeCameraWrap}>
+                <CameraView
+                  style={styles.barcodeCamera}
+                  facing="back"
+                  barcodeScannerSettings={{
+                    barcodeTypes: ['ean13', 'ean8', 'upc_a', 'upc_e', 'code128'],
+                  }}
+                  onBarcodeScanned={(event) => {
+                    if (event?.data && !busy) {
+                      handleBarcodeLookup(event.data);
+                    }
+                  }}
+                />
+                <Pressable
+                  style={styles.closeCameraBtn}
+                  onPress={() => setCameraBarcodeOpen(false)}
+                >
+                  <Text style={styles.closeCameraText}>Close Camera</Text>
+                </Pressable>
+              </View>
+            ) : (
+              <Pressable
+                style={[styles.photoBtn, styles.photoBtnPrimary]}
+                onPress={handleOpenBarcodeCamera}
+                disabled={busy}
+              >
+                <Ionicons name="scan" size={20} color="#FFFFFF" />
+                <Text style={styles.photoBtnPrimaryText}>Scan Barcode with Camera</Text>
+              </Pressable>
+            )
+          )}
+
           <View style={styles.searchRow}>
             <TextInput
               style={styles.input}
@@ -518,9 +570,13 @@ export const ScanScreen: React.FC<ScanScreenProps> = ({
               keyboardType="numeric"
               value={barcodeInput}
               onChangeText={setBarcodeInput}
-              onSubmitEditing={handleBarcodeLookup}
+              onSubmitEditing={() => handleBarcodeLookup()}
             />
-            <Pressable style={styles.searchOnlineBtn} onPress={handleBarcodeLookup} disabled={busy}>
+            <Pressable
+              style={styles.searchOnlineBtn}
+              onPress={() => handleBarcodeLookup()}
+              disabled={busy}
+            >
               <Text style={styles.searchOnlineText}>Lookup</Text>
             </Pressable>
           </View>
@@ -723,6 +779,25 @@ const styles = StyleSheet.create({
     height: 190,
     borderRadius: 12,
     backgroundColor: COLORS.surfaceSubtle,
+  },
+  barcodeCameraWrap: {
+    borderRadius: 14,
+    overflow: 'hidden',
+    backgroundColor: '#000000',
+  },
+  barcodeCamera: {
+    width: '100%',
+    height: 210,
+  },
+  closeCameraBtn: {
+    backgroundColor: COLORS.text,
+    paddingVertical: 10,
+    alignItems: 'center',
+  },
+  closeCameraText: {
+    color: '#FFFFFF',
+    fontSize: 13,
+    fontWeight: '800',
   },
   photoActions: {
     flexDirection: 'row',

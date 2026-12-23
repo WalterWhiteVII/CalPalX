@@ -4,41 +4,58 @@
     "slug": "calpalx",
     "version": "1.0.0",
     "orientation": "portrait",
+    "icon": "./assets/icon.png",
     "userInterfaceStyle": "light",
+    "newArchEnabled": true,
     "splash": {
-      "backgroundColor": "#0B1220"
+      "image": "./assets/splash-icon.png",
+      "resizeMode": "contain",
+      "backgroundColor": "#059669"
     },
     "ios": {
       "supportsTablet": true,
       "bundleIdentifier": "com.calpalx.app",
+      "buildNumber": "1",
       "infoPlist": {
-        "NSCameraUsageDescription": "CalPalX uses your camera to snap one photo of your meal and estimate calories accurately.",
+        "NSCameraUsageDescription": "CalPalX uses your camera to snap one photo of your meal or scan food barcodes.",
         "NSPhotoLibraryUsageDescription": "CalPalX reads meal photos from your library to calculate calories."
       }
     },
     "android": {
       "package": "com.calpalx.app",
+      "versionCode": 1,
+      "edgeToEdgeEnabled": true,
+      "softwareKeyboardLayoutMode": "pan",
       "adaptiveIcon": {
-        "backgroundColor": "#0B1220"
+        "foregroundImage": "./assets/adaptive-icon.png",
+        "backgroundColor": "#059669"
       },
       "permissions": [
         "android.permission.CAMERA"
+      ],
+      "blockedPermissions": [
+        "android.permission.RECORD_AUDIO",
+        "android.permission.SYSTEM_ALERT_WINDOW",
+        "android.permission.READ_PHONE_STATE"
       ]
     },
     "web": {
-      "bundler": "metro"
+      "bundler": "metro",
+      "favicon": "./assets/favicon.png"
     },
     "plugins": [
       [
         "expo-camera",
         {
-          "cameraPermission": "Allow CalPalX to photograph meals and scan food barcodes."
+          "cameraPermission": "Allow CalPalX to photograph meals and scan food barcodes.",
+          "recordAudioAndroid": false
         }
       ],
       [
         "expo-image-picker",
         {
-          "photosPermission": "Allow CalPalX to analyze meal photos from your library."
+          "photosPermission": "Allow CalPalX to analyze meal photos from your library.",
+          "cameraPermission": "Allow CalPalX to take a photo of your meal to calculate calories."
         }
       ]
     ]

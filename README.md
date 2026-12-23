@@ -32,11 +32,15 @@ A simple, mobile-first calorie tracker built with **React Native (Expo + TypeScr
 
 ```bash
 npm install
-npm start        # Scan QR code with Expo Go on iOS or Android
-npm run web      # Preview in browser
-npm test         # Run unit tests (BMR, deficit, USDA grounding, vision parser)
+npm start                # Scan QR code with Expo Go on iOS or Android
+npm run web              # Preview in browser
+npm run build:android:apk  # Build installable Android .apk via Expo EAS Cloud
+npm run build:android:play # Build signed Google Play Store .aab
+npm test                 # Run unit tests (BMR, deficit, USDA grounding, vision parser)
 npm run typecheck
 ```
+
+See [ANDROID_RELEASE.md](./ANDROID_RELEASE.md) for the 5-minute Android APK install & Play Store submission guide, and [PRIVACY_POLICY.md](./PRIVACY_POLICY.md) for the Play Console privacy policy.
 
 ## Using a Free Vision Model (Optional — Works Immediately in Demo & 0-Token Search Mode)
 

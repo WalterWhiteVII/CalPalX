@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
+  BackHandler,
   Platform,
   Pressable,
   StyleSheet,
@@ -10,6 +11,7 @@ import {
 import { StatusBar } from 'expo-status-bar';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
+import { ErrorBoundary } from './src/components/ErrorBoundary';
 import {
   authenticateWithPin,
   createUserAccount,
@@ -97,6 +99,19 @@ export default function App() {
       setReady(true);
     });
   }, []);
+
+  // Android hardware back button: return to Today tab instead of abruptly exiting
+  useEffect(() => {
+    if (Platform.OS !== 'android') return;
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      if (currentUsername && activeTab !== 'today') {
+        setActiveTab('today');
+        return true;
+      }
+      return false;
+    });
+    return () => sub.remove();
+  }, [currentUsername, activeTab]);
 
   const currentAccount: UserAccount | null = useMemo(() => {
     if (!currentUsername) return null;
@@ -393,7 +408,8 @@ export default function App() {
   }, [isAdmin]);
 
   return (
-    <SafeAreaProvider>
+    <ErrorBoundary>
+      <SafeAreaProvider>
       <StatusBar style="dark" />
       <View style={styles.outerShell}>
         <SafeAreaView style={styles.appFrame} edges={['top', 'bottom']}>
@@ -504,6 +520,7 @@ export default function App() {
         </SafeAreaView>
       </View>
     </SafeAreaProvider>
+    </ErrorBoundary>
   );
 }
 

@@ -40,8 +40,13 @@ export async function loadAppState(): Promise<PersistedState> {
 
     const meals: MealEntry[] = mealsRaw ? (JSON.parse(mealsRaw) as MealEntry[]) : [];
     const weights: WeightLogEntry[] = weightsRaw ? (JSON.parse(weightsRaw) as WeightLogEntry[]) : [];
-    const llmSettings: LlmSettings = llmRaw
-      ? { ...DEFAULT_LLM_SETTINGS, ...(JSON.parse(llmRaw) as Partial<LlmSettings>) }
+    const savedLlm = llmRaw ? (JSON.parse(llmRaw) as Partial<LlmSettings>) : null;
+    const llmSettings: LlmSettings = savedLlm
+      ? {
+          ...DEFAULT_LLM_SETTINGS,
+          ...savedLlm,
+          apiKey: savedLlm.apiKey?.trim() ? savedLlm.apiKey : DEFAULT_LLM_SETTINGS.apiKey,
+        }
       : DEFAULT_LLM_SETTINGS;
 
     return { profile, meals, weights, llmSettings };

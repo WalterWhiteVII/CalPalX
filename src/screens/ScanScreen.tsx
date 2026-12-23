@@ -104,6 +104,12 @@ export const ScanScreen: React.FC<ScanScreenProps> = ({
         if (manipulated.base64) {
           base64 = manipulated.base64;
         }
+      } else if (!base64 && uri.startsWith('data:')) {
+        base64 = uri;
+      }
+
+      if (!base64 && llmSettings.apiKey.trim()) {
+        throw new Error('Could not read image data. Please try selecting a JPEG or PNG photo.');
       }
 
       const result = await analyzeMealPhoto(base64, llmSettings);

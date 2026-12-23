@@ -33,9 +33,14 @@ export const FREE_LLM_PROVIDERS: Record<LlmProvider, ProviderPreset> = {
   },
 };
 
+const ENV_GEMINI_API_KEY =
+  typeof process !== 'undefined' && process.env?.EXPO_PUBLIC_GEMINI_API_KEY
+    ? process.env.EXPO_PUBLIC_GEMINI_API_KEY.trim()
+    : '';
+
 export const DEFAULT_LLM_SETTINGS: LlmSettings = {
   provider: 'gemini',
-  apiKey: '',
+  apiKey: ENV_GEMINI_API_KEY,
   model: FREE_LLM_PROVIDERS.gemini.defaultModel,
   usdaApiKey: '',
 };
@@ -121,16 +126,39 @@ export function parseCompactVisionJson(rawText: string): RawVisionPayload {
 }
 
 /**
+ * Strips any `data:image/...;base64,` prefix so both native and web image pickers send clean base64.
+ */
+export function stripDataUriPrefix(rawBase64: string): string {
+  const commaIdx = rawBase64.indexOf(',');
+  if (rawBase64.startsWith('data:') && commaIdx !== -1) {
+    return rawBase64.slice(commaIdx + 1).trim();
+  }
+  return rawBase64.trim();
+}
+
+/**
  * Calls Google Gemini Free Tier REST API directly from device (no paid proxy server needed).
+ * Uses the `x-goog-api-key` header so both new `AQ.` auth keys and legacy `AIza` keys work.
  */
 async function callGeminiVision(
   base64Jpeg: string,
   settings: LlmSettings
 ): Promise<{ text: string; tokensUsed: number }> {
   const model = settings.model || FREE_LLM_PROVIDERS.gemini.defaultModel;
+  const cleanBase64 = stripDataUriPrefix(base64Jpeg);
   const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
     model
-  )}:generateContent?key=${encodeURIComponent(settings.apiKey.trim())}`;
+  )}:generateContent`;
+
+  const generationConfig: Record<string, unknown> = {
+    temperature: 0.1,
+    maxOutputTokens: 420,
+    responseMimeType: 'application/json',
+  };
+  // Disable thinking tokens on Gemini 2.5 Flash to keep token usage ultra-low and fast
+  if (model.includes('2.5')) {
+    generationConfig.thinkingConfig = { thinkingBudget: 0 };
+  }
 
   const body = {
     contents: [
@@ -140,22 +168,21 @@ async function callGeminiVision(
           {
             inline_data: {
               mime_type: 'image/jpeg',
-              data: base64Jpeg,
+              data: cleanBase64,
             },
           },
         ],
       },
     ],
-    generationConfig: {
-      temperature: 0.1,
-      maxOutputTokens: 360,
-      responseMimeType: 'application/json',
-    },
+    generationConfig,
   };
 
   const res = await fetch(url, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: {
+      'Content-Type': 'application/json',
+      'x-goog-api-key': settings.apiKey.trim(),
+    },
     body: JSON.stringify(body),
   });
 
@@ -211,7 +238,7 @@ async function callOpenAiCompatibleVision(
           {
             type: 'image_url',
             image_url: {
-              url: `data:image/jpeg;base64,${base64Jpeg}`,
+              url: `data:image/jpeg;base64,${stripDataUriPrefix(base64Jpeg)}`,
               detail: 'low',
             },
           },

@@ -6,11 +6,12 @@ import { COLORS, SHADOW } from '../theme/colors';
 import { UsageEvent, UserAccount } from '../types';
 
 interface AdminScreenProps {
-  adminEmail: string;
+  adminUsername: string;
   accounts: UserAccount[];
   usageEvents: UsageEvent[];
-  onResetUserUploads: (email: string) => void;
-  onAddUserCredits: (email: string, extraScans: number) => void;
+  onResetUserUploads: (username: string) => void;
+  onAddUserCredits: (username: string, extraScans: number) => void;
+  onLogout: () => void;
 }
 
 function formatShortTime(ts: number): string {
@@ -24,11 +25,12 @@ function formatShortTime(ts: number): string {
 }
 
 export const AdminScreen: React.FC<AdminScreenProps> = ({
-  adminEmail,
+  adminUsername,
   accounts,
   usageEvents,
   onResetUserUploads,
   onAddUserCredits,
+  onLogout,
 }) => {
   const stats = useMemo(() => computeAdminStats(accounts, usageEvents), [accounts, usageEvents]);
 
@@ -50,40 +52,44 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({
       contentContainerStyle={styles.content}
       showsVerticalScrollIndicator={false}
     >
-      {/* Header */}
-      <View style={styles.header}>
-        <View>
-          <Text style={styles.title}>Admin Console</Text>
-          <Text style={styles.sub}>{adminEmail}</Text>
+      {/* Colorful Admin Header */}
+      <View style={[styles.headerBanner, SHADOW.card]}>
+        <View style={{ flex: 1 }}>
+          <Text style={styles.title}>🛡️ Admin Console</Text>
+          <Text style={styles.sub}>{adminUsername}</Text>
         </View>
-        <View style={styles.adminBadge}>
-          <Ionicons name="shield-checkmark" size={14} color={COLORS.info} />
-          <Text style={styles.adminBadgeText}>ADMIN</Text>
-        </View>
+        <Pressable style={styles.logoutBtn} onPress={onLogout}>
+          <Ionicons name="log-out-outline" size={15} color="#FFFFFF" />
+          <Text style={styles.logoutText}>Logout</Text>
+        </Pressable>
       </View>
 
       {/* AI Usage Metrics */}
       <View style={[styles.card, SHADOW.card]}>
-        <Text style={styles.sectionTitle}>AI Usage & Token Efficiency</Text>
+        <Text style={styles.sectionTitle}>🤖 AI Usage & Token Efficiency</Text>
         <View style={styles.kpiGrid}>
-          <View style={styles.kpiBox}>
-            <Text style={styles.kpiLabel}>AI Photo Scans</Text>
-            <Text style={styles.kpiVal}>{stats.totalPhotoScans}</Text>
+          <View style={[styles.kpiBox, { backgroundColor: COLORS.indigoLighter }]}>
+            <Text style={styles.kpiLabel}>AI Scans</Text>
+            <Text style={[styles.kpiVal, { color: COLORS.indigoDark }]}>
+              {stats.totalPhotoScans}
+            </Text>
             <Text style={styles.kpiHint}>
               {stats.failedPhotoScans > 0 ? `${stats.failedPhotoScans} failed` : '0 errors'}
             </Text>
           </View>
-          <View style={styles.kpiBox}>
-            <Text style={styles.kpiLabel}>Total Tokens</Text>
-            <Text style={[styles.kpiVal, { color: COLORS.primary }]}>
+          <View style={[styles.kpiBox, { backgroundColor: COLORS.primaryLighter }]}>
+            <Text style={styles.kpiLabel}>Tokens</Text>
+            <Text style={[styles.kpiVal, { color: COLORS.primaryDark }]}>
               {stats.totalTokensUsed.toLocaleString()}
             </Text>
-            <Text style={styles.kpiHint}>~{stats.avgTokensPerScan} tok/scan</Text>
+            <Text style={styles.kpiHint}>~{stats.avgTokensPerScan}/scan</Text>
           </View>
-          <View style={styles.kpiBox}>
-            <Text style={styles.kpiLabel}>USDA Grounded</Text>
-            <Text style={styles.kpiVal}>{Math.round(stats.avgGroundedRatio * 100)}%</Text>
-            <Text style={styles.kpiHint}>verified data</Text>
+          <View style={[styles.kpiBox, { backgroundColor: COLORS.skySoft }]}>
+            <Text style={styles.kpiLabel}>USDA %</Text>
+            <Text style={[styles.kpiVal, { color: COLORS.sky }]}>
+              {Math.round(stats.avgGroundedRatio * 100)}%
+            </Text>
+            <Text style={styles.kpiHint}>verified</Text>
           </View>
         </View>
 
@@ -106,26 +112,21 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({
 
       {/* App Usage Stats */}
       <View style={[styles.card, SHADOW.card]}>
-        <Text style={styles.sectionTitle}>App Usage Overview</Text>
+        <Text style={styles.sectionTitle}>📊 App Usage Overview</Text>
         <View style={styles.kpiGrid}>
-          <View style={styles.kpiBox}>
+          <View style={[styles.kpiBox, { backgroundColor: COLORS.violetSoft }]}>
             <Text style={styles.kpiLabel}>Users</Text>
-            <Text style={styles.kpiVal}>{stats.totalUsers}</Text>
+            <Text style={[styles.kpiVal, { color: COLORS.fat }]}>{stats.totalUsers}</Text>
             <Text style={styles.kpiHint}>{stats.activeUsersToday} active today</Text>
           </View>
-          <View style={styles.kpiBox}>
-            <Text style={styles.kpiLabel}>Meals Logged</Text>
-            <Text style={styles.kpiVal}>{stats.totalMealsLogged}</Text>
+          <View style={[styles.kpiBox, { backgroundColor: COLORS.coralLighter }]}>
+            <Text style={styles.kpiLabel}>Meals</Text>
+            <Text style={[styles.kpiVal, { color: COLORS.coral }]}>{stats.totalMealsLogged}</Text>
             <Text style={styles.kpiHint}>all users</Text>
           </View>
-          <View style={styles.kpiBox}>
+          <View style={[styles.kpiBox, { backgroundColor: COLORS.amberLighter }]}>
             <Text style={styles.kpiLabel}>At 5/5 Cap</Text>
-            <Text
-              style={[
-                styles.kpiVal,
-                stats.usersAtUploadLimit > 0 ? { color: COLORS.amber } : undefined,
-              ]}
-            >
+            <Text style={[styles.kpiVal, { color: COLORS.amber }]}>
               {stats.usersAtUploadLimit}
             </Text>
             <Text style={styles.kpiHint}>users maxed</Text>
@@ -133,24 +134,24 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({
         </View>
 
         <View style={styles.methodStrip}>
-          <Text style={styles.methodItem}>Photo AI: {stats.mealsByMethod.photo}</Text>
-          <Text style={styles.methodItem}>0-Tok Search: {stats.mealsByMethod.search}</Text>
-          <Text style={styles.methodItem}>Barcode: {stats.mealsByMethod.barcode}</Text>
-          <Text style={styles.methodItem}>Demo: {stats.mealsByMethod.demo}</Text>
+          <Text style={styles.methodItem}>📸 Photo: {stats.mealsByMethod.photo}</Text>
+          <Text style={styles.methodItem}>🔍 Search: {stats.mealsByMethod.search}</Text>
+          <Text style={styles.methodItem}>🏷️ Barcode: {stats.mealsByMethod.barcode}</Text>
+          <Text style={styles.methodItem}>✨ Demo: {stats.mealsByMethod.demo}</Text>
         </View>
       </View>
 
       {/* Per-User Accounts & Quota Management */}
       <View style={[styles.card, SHADOW.card]}>
-        <Text style={styles.sectionTitle}>Accounts & 5-Upload Quotas</Text>
+        <Text style={styles.sectionTitle}>👥 Accounts & 5-Upload Quotas</Text>
         {sortedAccounts.map((acc) => {
           const quota = getUploadQuotaStatus(acc);
           return (
-            <View key={acc.email} style={styles.userCard}>
+            <View key={acc.username} style={styles.userCard}>
               <View style={styles.userTop}>
                 <View style={{ flex: 1 }}>
                   <Text style={styles.userEmail} numberOfLines={1}>
-                    {acc.email}
+                    @{acc.username}
                   </Text>
                   <Text style={styles.userMeta}>
                     {acc.totalMealsLogged} meals • {acc.totalTokensUsed.toLocaleString()} tok •
@@ -181,13 +182,13 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({
                 <View style={styles.userActions}>
                   <Pressable
                     style={styles.actionChip}
-                    onPress={() => onResetUserUploads(acc.email)}
+                    onPress={() => onResetUserUploads(acc.username)}
                   >
                     <Text style={styles.actionChipText}>Reset (0/{quota.limit})</Text>
                   </Pressable>
                   <Pressable
                     style={[styles.actionChip, styles.actionChipPrimary]}
-                    onPress={() => onAddUserCredits(acc.email, 5)}
+                    onPress={() => onAddUserCredits(acc.username, 5)}
                   >
                     <Text style={styles.actionChipPrimaryText}>+5 Scans</Text>
                   </Pressable>
@@ -200,7 +201,7 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({
 
       {/* Recent Activity Audit Log */}
       <View style={[styles.card, SHADOW.card]}>
-        <Text style={styles.sectionTitle}>Recent Activity Log</Text>
+        <Text style={styles.sectionTitle}>🕒 Recent Activity Log</Text>
         {recentEvents.length === 0 ? (
           <Text style={styles.emptyLog}>No events recorded yet.</Text>
         ) : (
@@ -209,15 +210,17 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({
               <View style={{ flex: 1 }}>
                 <Text style={styles.eventTitle}>
                   {ev.type === 'photo_scan'
-                    ? `AI Scan: ${ev.mealTitle ?? 'Meal'} (${ev.tokensUsed ?? 0} tok)`
+                    ? `📸 AI Scan: ${ev.mealTitle ?? 'Meal'} (${ev.tokensUsed ?? 0} tok)`
                     : ev.type === 'photo_scan_error'
-                      ? `Scan Error: ${ev.errorMessage?.slice(0, 60) ?? 'Failed'}`
+                      ? `⚠️ Scan Error: ${ev.errorMessage?.slice(0, 60) ?? 'Failed'}`
                       : ev.type === 'meal_logged'
-                        ? `Meal Logged (${ev.sourceMethod ?? 'search'}): ${ev.mealTitle ?? 'Meal'}`
-                        : 'User Signed In (OTP)'}
+                        ? `🍽️ Meal (${ev.sourceMethod ?? 'search'}): ${ev.mealTitle ?? 'Meal'}`
+                        : ev.type === 'pin_reset'
+                          ? '🔑 PIN Reset'
+                          : '🔓 Signed In (PIN)'}
                 </Text>
                 <Text style={styles.eventSub}>
-                  {ev.userEmail} • {formatShortTime(ev.timestamp)}
+                  @{ev.username} • {formatShortTime(ev.timestamp)}
                   {ev.model ? ` • ${ev.model}` : ''}
                 </Text>
               </View>
@@ -235,42 +238,47 @@ const styles = StyleSheet.create({
     backgroundColor: COLORS.bg,
   },
   content: {
-    padding: 16,
+    padding: 14,
     paddingBottom: 36,
     gap: 14,
   },
-  header: {
+  headerBanner: {
+    backgroundColor: COLORS.indigoDark,
+    borderRadius: 22,
+    padding: 16,
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
+    gap: 10,
   },
   title: {
-    fontSize: 22,
+    fontSize: 21,
     fontWeight: '900',
-    color: COLORS.text,
+    color: '#FFFFFF',
   },
   sub: {
     fontSize: 12,
-    color: COLORS.textSecondary,
-    marginTop: 1,
+    color: '#C7D2FE',
+    fontWeight: '700',
+    marginTop: 2,
   },
-  adminBadge: {
+  logoutBtn: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 5,
-    backgroundColor: COLORS.infoSoft,
-    paddingHorizontal: 10,
-    paddingVertical: 5,
+    backgroundColor: 'rgba(255,255,255,0.18)',
+    paddingHorizontal: 11,
+    paddingVertical: 7,
     borderRadius: 10,
   },
-  adminBadgeText: {
-    fontSize: 11,
+  logoutText: {
+    fontSize: 12,
     fontWeight: '800',
-    color: COLORS.info,
+    color: '#FFFFFF',
   },
   card: {
     backgroundColor: COLORS.surface,
-    borderRadius: 18,
+    borderRadius: 20,
     padding: 15,
     borderWidth: 1,
     borderColor: COLORS.border,
@@ -278,7 +286,7 @@ const styles = StyleSheet.create({
   },
   sectionTitle: {
     fontSize: 15,
-    fontWeight: '800',
+    fontWeight: '900',
     color: COLORS.text,
   },
   kpiGrid: {
@@ -287,15 +295,14 @@ const styles = StyleSheet.create({
   },
   kpiBox: {
     flex: 1,
-    backgroundColor: COLORS.bg,
-    borderRadius: 12,
+    borderRadius: 14,
     padding: 10,
     alignItems: 'center',
   },
   kpiLabel: {
     fontSize: 10,
-    fontWeight: '700',
-    color: COLORS.textMuted,
+    fontWeight: '800',
+    color: COLORS.textSecondary,
     textTransform: 'uppercase',
   },
   kpiVal: {
@@ -307,6 +314,7 @@ const styles = StyleSheet.create({
   kpiHint: {
     fontSize: 10,
     color: COLORS.textSecondary,
+    fontWeight: '600',
     marginTop: 1,
   },
   subHeading: {
@@ -343,19 +351,19 @@ const styles = StyleSheet.create({
     flexWrap: 'wrap',
     justifyContent: 'space-between',
     backgroundColor: COLORS.surfaceSubtle,
-    borderRadius: 10,
+    borderRadius: 12,
     paddingHorizontal: 10,
     paddingVertical: 8,
     gap: 6,
   },
   methodItem: {
     fontSize: 11,
-    fontWeight: '700',
-    color: COLORS.textSecondary,
+    fontWeight: '800',
+    color: COLORS.text,
   },
   userCard: {
     backgroundColor: COLORS.bg,
-    borderRadius: 12,
+    borderRadius: 14,
     padding: 11,
     gap: 8,
   },
@@ -380,7 +388,7 @@ const styles = StyleSheet.create({
     paddingVertical: 4,
   },
   rolePillAdmin: {
-    backgroundColor: COLORS.infoSoft,
+    backgroundColor: COLORS.indigoSoft,
   },
   rolePillUser: {
     backgroundColor: COLORS.primarySoft,
@@ -390,7 +398,7 @@ const styles = StyleSheet.create({
     fontWeight: '800',
   },
   rolePillAdminText: {
-    color: COLORS.info,
+    color: COLORS.indigoDark,
   },
   rolePillUserText: {
     color: COLORS.primaryDark,

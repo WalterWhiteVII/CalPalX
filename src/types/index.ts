@@ -147,7 +147,10 @@ export interface PhotoScanResult {
 export type UserRole = 'user' | 'admin';
 
 export interface UserAccount {
-  email: string;
+  /** Normalized username (can also be an email like varunm0594@gmail.com) */
+  username: string;
+  /** Salted/hashed 4-digit PIN string */
+  pinHash: string;
   role: UserRole;
   createdAt: number;
   lastLoginAt: number;
@@ -160,21 +163,13 @@ export interface UserAccount {
   totalTokensUsed: number;
 }
 
-export interface OtpChallenge {
-  email: string;
-  code: string;
-  expiresAt: number;
-  attempts: number;
-  deliveryMode: 'emailjs' | 'instant_local';
-}
-
-export type UsageEventType = 'photo_scan' | 'photo_scan_error' | 'meal_logged' | 'login';
+export type UsageEventType = 'photo_scan' | 'photo_scan_error' | 'meal_logged' | 'login' | 'pin_reset';
 
 export interface UsageEvent {
   id: string;
   timestamp: number;
   date: string; // YYYY-MM-DD
-  userEmail: string;
+  username: string;
   type: UsageEventType;
   provider?: string;
   model?: string;

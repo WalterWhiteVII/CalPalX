@@ -1,6 +1,5 @@
 import React, { useState } from 'react';
 import {
-  ActivityIndicator,
   KeyboardAvoidingView,
   Platform,
   Pressable,
@@ -12,61 +11,69 @@ import {
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import {
-  createAndSendOtpChallenge,
   DEFAULT_UPLOAD_LIMIT,
-  isAdminEmail,
-  normalizeEmail,
-  verifyOtpChallenge,
+  isAdminUsername,
+  normalizeUsername,
 } from '../core/auth';
 import { COLORS, SHADOW } from '../theme/colors';
-import { OtpChallenge } from '../types';
 
 interface AuthScreenProps {
-  onAuthenticated: (email: string) => void;
+  existingUsernames: string[];
+  onSignInWithPin: (username: string, pin: string) => { ok: boolean; error?: string };
+  onResetPin: (username: string, newPin: string) => { ok: boolean; error?: string };
 }
 
-export const AuthScreen: React.FC<AuthScreenProps> = ({ onAuthenticated }) => {
-  const [email, setEmail] = useState('');
-  const [codeInput, setCodeInput] = useState('');
-  const [challenge, setChallenge] = useState<OtpChallenge | null>(null);
-  const [busy, setBusy] = useState(false);
+export const AuthScreen: React.FC<AuthScreenProps> = ({
+  existingUsernames,
+  onSignInWithPin,
+  onResetPin,
+}) => {
+  const [mode, setMode] = useState<'login' | 'reset'>('login');
+  const [username, setUsername] = useState('');
+  const [pin, setPin] = useState('');
+  const [confirmPin, setConfirmPin] = useState('');
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [successMsg, setSuccessMsg] = useState<string | null>(null);
 
-  const isAdminTyped = isAdminEmail(email);
+  const normName = normalizeUsername(username);
+  const accountExists = existingUsernames.includes(normName);
+  const isAdminTyped = isAdminUsername(normName);
 
-  async function handleSendOtp() {
+  function handlePinChange(raw: string, setter: (v: string) => void) {
+    const digitsOnly = raw.replace(/[^0-9]/g, '').slice(0, 4);
+    setter(digitsOnly);
+  }
+
+  function handleSubmitLogin() {
     setErrorMsg(null);
-    setBusy(true);
-    try {
-      const nextChallenge = await createAndSendOtpChallenge(email);
-      setChallenge(nextChallenge);
-      setCodeInput('');
-    } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'Failed to send code.');
-    } finally {
-      setBusy(false);
+    setSuccessMsg(null);
+    const res = onSignInWithPin(username, pin);
+    if (!res.ok) {
+      setErrorMsg(res.error ?? 'Could not sign in.');
     }
   }
 
-  function handleVerifyOtp() {
+  function handleSubmitReset() {
     setErrorMsg(null);
-    const result = verifyOtpChallenge(challenge, codeInput);
-    if (!result.ok) {
-      if (result.updatedChallenge) {
-        setChallenge(result.updatedChallenge);
-      }
-      setErrorMsg(result.error ?? 'Invalid code.');
+    setSuccessMsg(null);
+    if (pin !== confirmPin) {
+      setErrorMsg('Both 4-digit PINs must match.');
       return;
     }
-    if (challenge) {
-      onAuthenticated(normalizeEmail(challenge.email));
+    const res = onResetPin(username, pin);
+    if (!res.ok) {
+      setErrorMsg(res.error ?? 'Could not reset PIN.');
+      return;
     }
+    setSuccessMsg('PIN updated! Signing you in...');
   }
 
-  function handleReset() {
-    setChallenge(null);
-    setCodeInput('');
+  function switchMode(nextMode: 'login' | 'reset') {
+    setMode(nextMode);
+    setPin('');
+    setConfirmPin('');
     setErrorMsg(null);
+    setSuccessMsg(null);
   }
 
   return (
@@ -79,140 +86,217 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onAuthenticated }) => {
         keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}
       >
-        <View style={styles.hero}>
-          <View style={styles.logoCircle}>
-            <Ionicons name="camera" size={32} color="#FFFFFF" />
+        {/* Playful Colorful Hero Banner */}
+        <View style={[styles.heroBanner, SHADOW.card]}>
+          <View style={styles.mascotRow}>
+            <View style={styles.mascotBubble}>
+              <Text style={styles.mascotEmoji}>🥑</Text>
+            </View>
+            <View style={[styles.mascotBubble, styles.mascotBubbleOrange]}>
+              <Text style={styles.mascotEmoji}>📸</Text>
+            </View>
+            <View style={[styles.mascotBubble, styles.mascotBubbleIndigo]}>
+              <Text style={styles.mascotEmoji}>🔥</Text>
+            </View>
           </View>
           <Text style={styles.brand}>CalPalX</Text>
           <Text style={styles.subtitle}>
-            1-photo calorie tracking grounded in USDA data. Sign in with your email to save your
-            daily deficit & BMR plan.
+            Snap 1 meal photo · Crush your deficit · Watch your streak grow!
           </Text>
         </View>
 
+        {/* Main Username + 4-Digit PIN Card */}
         <View style={[styles.card, SHADOW.card]}>
-          {!challenge ? (
-            <>
-              <Text style={styles.cardTitle}>Sign In with Email OTP</Text>
-              <Text style={styles.cardHint}>
-                No password required. We&apos;ll send a one-time 6-digit code.
+          {/* Mode Tabs */}
+          <View style={styles.modeSwitch}>
+            <Pressable
+              style={[styles.modeBtn, mode === 'login' && styles.modeBtnActive]}
+              onPress={() => switchMode('login')}
+            >
+              <Text style={[styles.modeBtnText, mode === 'login' && styles.modeBtnTextActive]}>
+                Sign In / Join
               </Text>
+            </Pressable>
+            <Pressable
+              style={[styles.modeBtn, mode === 'reset' && styles.modeBtnResetActive]}
+              onPress={() => switchMode('reset')}
+            >
+              <Text style={[styles.modeBtnText, mode === 'reset' && styles.modeBtnTextActive]}>
+                Reset PIN
+              </Text>
+            </Pressable>
+          </View>
 
-              <View>
-                <Text style={styles.label}>Email Address</Text>
-                <TextInput
-                  style={styles.input}
-                  placeholder="you@example.com"
-                  placeholderTextColor={COLORS.textMuted}
-                  keyboardType="email-address"
-                  autoCapitalize="none"
-                  autoCorrect={false}
-                  value={email}
-                  onChangeText={setEmail}
-                  onSubmitEditing={handleSendOtp}
-                />
+          <Text style={styles.cardHint}>
+            {mode === 'login'
+              ? 'Enter any username (or email) + a 4-digit PIN. New usernames create an account automatically!'
+              : 'Forgot your PIN? Pick a new 4-digit PIN below — instant reset, no email needed.'}
+          </Text>
+
+          {/* Saved quick-select user chips */}
+          {existingUsernames.length > 0 && (
+            <View style={styles.quickUsersWrap}>
+              <Text style={styles.quickLabel}>Quick select:</Text>
+              <View style={styles.quickChips}>
+                {existingUsernames.slice(0, 4).map((u) => (
+                  <Pressable
+                    key={u}
+                    style={[styles.userChip, normName === u && styles.userChipActive]}
+                    onPress={() => {
+                      setUsername(u);
+                      setErrorMsg(null);
+                    }}
+                  >
+                    <Text style={[styles.userChipText, normName === u && styles.userChipTextActive]}>
+                      {u}
+                    </Text>
+                  </Pressable>
+                ))}
               </View>
+            </View>
+          )}
 
-              {isAdminTyped && (
-                <View style={styles.adminHint}>
-                  <Ionicons name="shield-checkmark" size={16} color={COLORS.info} />
-                  <Text style={styles.adminHintText}>
-                    Admin email detected — Admin Mode & unlimited scans will unlock after OTP.
-                  </Text>
-                </View>
-              )}
+          {/* Username Input */}
+          <View>
+            <Text style={styles.label}>Username (or Email)</Text>
+            <TextInput
+              style={styles.input}
+              placeholder="e.g. alex or varunm0594@gmail.com"
+              placeholderTextColor={COLORS.textMuted}
+              autoCapitalize="none"
+              autoCorrect={false}
+              value={username}
+              onChangeText={(txt) => {
+                setUsername(txt);
+                setErrorMsg(null);
+              }}
+            />
+            {normName.length >= 3 && mode === 'login' && (
+              <Text style={styles.statusHint}>
+                {accountExists
+                  ? '👋 Welcome back! Enter your 4-digit PIN.'
+                  : '✨ New username — choose any 4-digit PIN to create your account!'}
+              </Text>
+            )}
+          </View>
 
-              {errorMsg && (
-                <View style={styles.errorBox}>
-                  <Text style={styles.errorText}>{errorMsg}</Text>
-                </View>
-              )}
+          {isAdminTyped && (
+            <View style={styles.adminHint}>
+              <Ionicons name="shield-checkmark" size={16} color={COLORS.indigoDark} />
+              <Text style={styles.adminHintText}>
+                Admin account detected — Admin Console & unlimited scans unlock after PIN!
+              </Text>
+            </View>
+          )}
 
+          {/* 4-Digit PIN Input with Live Visual Dots */}
+          <View>
+            <Text style={styles.label}>
+              {mode === 'login' ? '4-Digit PIN' : 'New 4-Digit PIN'}
+            </Text>
+            <View style={styles.pinDotsRow}>
+              {[0, 1, 2, 3].map((idx) => {
+                const filled = pin.length > idx;
+                return (
+                  <View
+                    key={idx}
+                    style={[styles.pinDotBox, filled && styles.pinDotBoxFilled]}
+                  >
+                    <Text style={[styles.pinDotText, filled && styles.pinDotTextFilled]}>
+                      {filled ? '●' : '○'}
+                    </Text>
+                  </View>
+                );
+              })}
+            </View>
+            <TextInput
+              style={[styles.input, styles.pinInput]}
+              placeholder="Enter 4 digits (e.g. 1234)"
+              placeholderTextColor={COLORS.textMuted}
+              keyboardType="number-pad"
+              secureTextEntry
+              maxLength={4}
+              value={pin}
+              onChangeText={(v) => handlePinChange(v, setPin)}
+              onSubmitEditing={mode === 'login' ? handleSubmitLogin : undefined}
+            />
+          </View>
+
+          {mode === 'reset' && (
+            <View>
+              <Text style={styles.label}>Confirm New 4-Digit PIN</Text>
+              <TextInput
+                style={[styles.input, styles.pinInput]}
+                placeholder="Re-enter 4 digits"
+                placeholderTextColor={COLORS.textMuted}
+                keyboardType="number-pad"
+                secureTextEntry
+                maxLength={4}
+                value={confirmPin}
+                onChangeText={(v) => handlePinChange(v, setConfirmPin)}
+                onSubmitEditing={handleSubmitReset}
+              />
+            </View>
+          )}
+
+          {errorMsg && (
+            <View style={styles.errorBox}>
+              <Text style={styles.errorText}>{errorMsg}</Text>
+            </View>
+          )}
+
+          {successMsg && (
+            <View style={styles.successBox}>
+              <Text style={styles.successText}>{successMsg}</Text>
+            </View>
+          )}
+
+          {mode === 'login' ? (
+            <>
               <Pressable
-                style={[styles.primaryBtn, busy && styles.disabledBtn]}
-                onPress={handleSendOtp}
-                disabled={busy}
+                style={({ pressed }) => [
+                  styles.primaryBtn,
+                  SHADOW.emeraldCta,
+                  pressed && styles.pressed,
+                ]}
+                onPress={handleSubmitLogin}
               >
-                {busy ? (
-                  <ActivityIndicator color="#FFFFFF" size="small" />
-                ) : (
-                  <>
-                    <Ionicons name="mail-outline" size={18} color="#FFFFFF" />
-                    <Text style={styles.primaryBtnText}>Send 6-Digit Code</Text>
-                  </>
-                )}
+                <Ionicons name="lock-open-outline" size={18} color="#FFFFFF" />
+                <Text style={styles.primaryBtnText}>
+                  {accountExists ? 'Sign In' : 'Create Account & Start'}
+                </Text>
+              </Pressable>
+
+              <Pressable style={styles.forgotBtn} onPress={() => switchMode('reset')}>
+                <Text style={styles.forgotText}>Forgot PIN? Easy 1-step reset →</Text>
               </Pressable>
             </>
           ) : (
-            <>
-              <View style={styles.stepHeader}>
-                <Text style={styles.cardTitle}>Enter 6-Digit Code</Text>
-                <Pressable onPress={handleReset}>
-                  <Text style={styles.linkText}>Change email</Text>
-                </Pressable>
-              </View>
-
-              <Text style={styles.cardHint}>
-                {challenge.deliveryMode === 'emailjs'
-                  ? `We emailed a 6-digit verification code to ${challenge.email}.`
-                  : `Instant OTP generated for ${challenge.email} (valid 5 min).`}
-              </Text>
-
-              {challenge.deliveryMode === 'instant_local' && (
-                <View style={styles.devOtpBox}>
-                  <View style={{ flex: 1 }}>
-                    <Text style={styles.devOtpLabel}>Your Verification Code (Local OTP Mode)</Text>
-                    <Text style={styles.devOtpCode}>{challenge.code}</Text>
-                    <Text style={styles.devOtpNote}>
-                      Add EmailJS keys in .env.local for live inbox email delivery.
-                    </Text>
-                  </View>
-                  <Pressable
-                    style={styles.autofillBtn}
-                    onPress={() => setCodeInput(challenge.code)}
-                  >
-                    <Text style={styles.autofillText}>Fill</Text>
-                  </Pressable>
-                </View>
-              )}
-
-              <View>
-                <Text style={styles.label}>6-Digit OTP</Text>
-                <TextInput
-                  style={[styles.input, styles.codeInput]}
-                  placeholder="123456"
-                  placeholderTextColor={COLORS.textMuted}
-                  keyboardType="number-pad"
-                  maxLength={6}
-                  value={codeInput}
-                  onChangeText={setCodeInput}
-                  onSubmitEditing={handleVerifyOtp}
-                />
-              </View>
-
-              {errorMsg && (
-                <View style={styles.errorBox}>
-                  <Text style={styles.errorText}>{errorMsg}</Text>
-                </View>
-              )}
-
-              <Pressable style={styles.primaryBtn} onPress={handleVerifyOtp}>
-                <Ionicons name="checkmark-circle-outline" size={18} color="#FFFFFF" />
-                <Text style={styles.primaryBtnText}>Verify & Continue</Text>
-              </Pressable>
-
-              <Pressable style={styles.resendBtn} onPress={handleSendOtp} disabled={busy}>
-                <Text style={styles.resendText}>Resend code</Text>
-              </Pressable>
-            </>
+            <Pressable
+              style={({ pressed }) => [
+                styles.resetPrimaryBtn,
+                SHADOW.cta,
+                pressed && styles.pressed,
+              ]}
+              onPress={handleSubmitReset}
+            >
+              <Ionicons name="refresh-circle-outline" size={20} color="#FFFFFF" />
+              <Text style={styles.primaryBtnText}>Save New PIN & Sign In</Text>
+            </Pressable>
           )}
         </View>
 
-        <View style={styles.footerInfo}>
-          <Text style={styles.footerText}>
-            Each free account includes {DEFAULT_UPLOAD_LIMIT} AI meal photo scans + unlimited
-            0-token USDA & barcode logging.
-          </Text>
+        <View style={styles.perksRow}>
+          <View style={[styles.perkPill, { backgroundColor: COLORS.primarySoft }]}>
+            <Text style={[styles.perkText, { color: COLORS.primaryDark }]}>
+              📸 {DEFAULT_UPLOAD_LIMIT} Free AI Scans
+            </Text>
+          </View>
+          <View style={[styles.perkPill, { backgroundColor: COLORS.skySoft }]}>
+            <Text style={[styles.perkText, { color: COLORS.sky }]}>
+              🥦 Unlimited USDA Search
+            </Text>
+          </View>
         </View>
       </ScrollView>
     </KeyboardAvoidingView>
@@ -227,142 +311,216 @@ const styles = StyleSheet.create({
   container: {
     flexGrow: 1,
     justifyContent: 'center',
-    padding: 20,
-    gap: 18,
+    padding: 18,
+    gap: 16,
   },
-  hero: {
+  heroBanner: {
+    backgroundColor: COLORS.primary,
+    borderRadius: 24,
+    padding: 20,
     alignItems: 'center',
     gap: 8,
   },
-  logoCircle: {
-    width: 64,
-    height: 64,
-    borderRadius: 20,
-    backgroundColor: COLORS.primary,
+  mascotRow: {
+    flexDirection: 'row',
+    gap: 10,
+    marginBottom: 2,
+  },
+  mascotBubble: {
+    width: 48,
+    height: 48,
+    borderRadius: 16,
+    backgroundColor: '#FFFFFF',
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  mascotBubbleOrange: {
+    backgroundColor: COLORS.coralSoft,
+  },
+  mascotBubbleIndigo: {
+    backgroundColor: COLORS.indigoSoft,
+  },
+  mascotEmoji: {
+    fontSize: 24,
   },
   brand: {
     fontSize: 30,
     fontWeight: '900',
-    color: COLORS.text,
+    color: '#FFFFFF',
     letterSpacing: -0.8,
   },
   subtitle: {
-    fontSize: 14,
-    color: COLORS.textSecondary,
+    fontSize: 13,
+    color: '#D1FAE5',
     textAlign: 'center',
-    lineHeight: 20,
-    maxWidth: 320,
+    fontWeight: '600',
+    lineHeight: 19,
   },
   card: {
     backgroundColor: COLORS.surface,
-    borderRadius: 20,
+    borderRadius: 22,
     padding: 18,
     borderWidth: 1,
     borderColor: COLORS.border,
-    gap: 14,
+    gap: 13,
   },
-  stepHeader: {
+  modeSwitch: {
     flexDirection: 'row',
-    justifyContent: 'space-between',
+    backgroundColor: COLORS.surfaceSubtle,
+    borderRadius: 14,
+    padding: 4,
+    gap: 4,
+  },
+  modeBtn: {
+    flex: 1,
+    paddingVertical: 9,
+    borderRadius: 10,
     alignItems: 'center',
   },
-  cardTitle: {
-    fontSize: 18,
+  modeBtnActive: {
+    backgroundColor: COLORS.indigoDark,
+  },
+  modeBtnResetActive: {
+    backgroundColor: COLORS.coral,
+  },
+  modeBtnText: {
+    fontSize: 13,
     fontWeight: '800',
-    color: COLORS.text,
+    color: COLORS.textSecondary,
+  },
+  modeBtnTextActive: {
+    color: '#FFFFFF',
   },
   cardHint: {
-    fontSize: 13,
+    fontSize: 12,
     color: COLORS.textSecondary,
     lineHeight: 18,
-    marginTop: -6,
+  },
+  quickUsersWrap: {
+    gap: 6,
+  },
+  quickLabel: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: COLORS.textMuted,
+  },
+  quickChips: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 6,
+  },
+  userChip: {
+    backgroundColor: COLORS.indigoLighter,
+    borderWidth: 1,
+    borderColor: COLORS.indigoBorder,
+    borderRadius: 99,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+  },
+  userChipActive: {
+    backgroundColor: COLORS.indigoDark,
+    borderColor: COLORS.indigoDark,
+  },
+  userChipText: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: COLORS.indigoDark,
+  },
+  userChipTextActive: {
+    color: '#FFFFFF',
   },
   label: {
     fontSize: 12,
-    fontWeight: '700',
+    fontWeight: '800',
     color: COLORS.textSecondary,
     marginBottom: 6,
   },
   input: {
     backgroundColor: COLORS.bg,
-    borderWidth: 1,
+    borderWidth: 1.5,
     borderColor: COLORS.border,
     borderRadius: 12,
     paddingHorizontal: 14,
-    paddingVertical: 12,
+    paddingVertical: 11,
     fontSize: 15,
-    fontWeight: '600',
+    fontWeight: '700',
     color: COLORS.text,
   },
-  codeInput: {
-    fontSize: 22,
-    fontWeight: '800',
-    letterSpacing: 6,
-    textAlign: 'center',
+  statusHint: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: COLORS.primaryDark,
+    marginTop: 5,
   },
   adminHint: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
-    backgroundColor: COLORS.infoSoft,
-    borderRadius: 10,
+    backgroundColor: COLORS.indigoLighter,
+    borderWidth: 1,
+    borderColor: COLORS.indigoBorder,
+    borderRadius: 12,
     padding: 10,
   },
   adminHintText: {
     flex: 1,
     fontSize: 12,
-    fontWeight: '600',
-    color: COLORS.info,
-  },
-  devOtpBox: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-    backgroundColor: COLORS.primarySoft,
-    borderWidth: 1,
-    borderColor: COLORS.primaryBorder,
-    borderRadius: 12,
-    padding: 12,
-  },
-  devOtpLabel: {
-    fontSize: 11,
     fontWeight: '700',
+    color: COLORS.indigoDark,
+  },
+  pinDotsRow: {
+    flexDirection: 'row',
+    justifyContent: 'center',
+    gap: 12,
+    marginBottom: 8,
+  },
+  pinDotBox: {
+    width: 44,
+    height: 44,
+    borderRadius: 14,
+    backgroundColor: COLORS.surfaceSubtle,
+    borderWidth: 1.5,
+    borderColor: COLORS.border,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  pinDotBoxFilled: {
+    backgroundColor: COLORS.primarySoft,
+    borderColor: COLORS.primaryBright,
+  },
+  pinDotText: {
+    fontSize: 18,
+    color: COLORS.textMuted,
+    fontWeight: '900',
+  },
+  pinDotTextFilled: {
     color: COLORS.primaryDark,
   },
-  devOtpCode: {
-    fontSize: 24,
-    fontWeight: '900',
+  pinInput: {
+    textAlign: 'center',
     letterSpacing: 4,
-    color: COLORS.text,
-    marginTop: 2,
-  },
-  devOtpNote: {
-    fontSize: 11,
-    color: COLORS.textSecondary,
-    marginTop: 2,
-  },
-  autofillBtn: {
-    backgroundColor: COLORS.primary,
-    borderRadius: 10,
-    paddingHorizontal: 14,
-    paddingVertical: 10,
-  },
-  autofillText: {
-    color: '#FFFFFF',
-    fontSize: 13,
-    fontWeight: '800',
   },
   errorBox: {
     backgroundColor: COLORS.dangerSoft,
+    borderWidth: 1,
+    borderColor: COLORS.dangerBorder,
     borderRadius: 10,
     padding: 10,
   },
   errorText: {
     fontSize: 12,
-    fontWeight: '600',
+    fontWeight: '700',
     color: COLORS.danger,
+  },
+  successBox: {
+    backgroundColor: COLORS.primarySoft,
+    borderRadius: 10,
+    padding: 10,
+  },
+  successText: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: COLORS.primaryDark,
   },
   primaryBtn: {
     backgroundColor: COLORS.primary,
@@ -373,35 +531,46 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     gap: 8,
   },
-  disabledBtn: {
-    opacity: 0.65,
+  resetPrimaryBtn: {
+    backgroundColor: COLORS.coral,
+    borderRadius: 14,
+    paddingVertical: 14,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+  },
+  pressed: {
+    opacity: 0.88,
+    transform: [{ scale: 0.99 }],
   },
   primaryBtnText: {
     color: '#FFFFFF',
     fontSize: 15,
-    fontWeight: '800',
+    fontWeight: '900',
   },
-  resendBtn: {
+  forgotBtn: {
     alignItems: 'center',
     paddingVertical: 4,
   },
-  resendText: {
+  forgotText: {
     fontSize: 13,
-    fontWeight: '700',
-    color: COLORS.textSecondary,
+    fontWeight: '800',
+    color: COLORS.indigoDark,
   },
-  linkText: {
-    fontSize: 12,
-    fontWeight: '700',
-    color: COLORS.primary,
+  perksRow: {
+    flexDirection: 'row',
+    justifyContent: 'center',
+    flexWrap: 'wrap',
+    gap: 8,
   },
-  footerInfo: {
+  perkPill: {
+    borderRadius: 99,
     paddingHorizontal: 12,
+    paddingVertical: 6,
   },
-  footerText: {
+  perkText: {
     fontSize: 12,
-    color: COLORS.textMuted,
-    textAlign: 'center',
-    lineHeight: 18,
+    fontWeight: '800',
   },
 });

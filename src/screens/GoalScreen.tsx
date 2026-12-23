@@ -106,16 +106,16 @@ export const GoalScreen: React.FC<GoalScreenProps> = ({
     >
       <Text style={styles.screenTitle}>BMR, Goal & Free AI</Text>
 
-      {/* Signed-in Account Card */}
+      {/* Signed-in Account Card with clear Log Out button */}
       <View style={[styles.accountCard, SHADOW.card]}>
         <View style={{ flex: 1 }}>
           <View style={styles.accountRow}>
             <Text style={styles.accountEmail} numberOfLines={1}>
-              {account.email}
+              @{account.username}
             </Text>
             {account.role === 'admin' && (
               <View style={styles.adminChip}>
-                <Text style={styles.adminChipText}>ADMIN</Text>
+                <Text style={styles.adminChipText}>🛡️ ADMIN</Text>
               </View>
             )}
           </View>
@@ -126,8 +126,8 @@ export const GoalScreen: React.FC<GoalScreenProps> = ({
           </Text>
         </View>
         <Pressable style={styles.signOutBtn} onPress={onSignOut}>
-          <Ionicons name="log-out-outline" size={16} color={COLORS.textSecondary} />
-          <Text style={styles.signOutText}>Switch</Text>
+          <Ionicons name="log-out-outline" size={16} color={COLORS.danger} />
+          <Text style={styles.signOutText}>Log Out</Text>
         </Pressable>
       </View>
 
@@ -513,15 +513,17 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 5,
-    backgroundColor: COLORS.surfaceSubtle,
-    borderRadius: 10,
-    paddingHorizontal: 11,
+    backgroundColor: COLORS.dangerSoft,
+    borderWidth: 1,
+    borderColor: COLORS.dangerBorder,
+    borderRadius: 12,
+    paddingHorizontal: 12,
     paddingVertical: 8,
   },
   signOutText: {
     fontSize: 12,
-    fontWeight: '700',
-    color: COLORS.textSecondary,
+    fontWeight: '800',
+    color: COLORS.danger,
   },
   summaryCard: {
     backgroundColor: COLORS.surface,

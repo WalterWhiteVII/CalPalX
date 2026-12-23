@@ -10,7 +10,13 @@ import {
 import { StatusBar } from 'expo-status-bar';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
-import { createUserAccount, isAdminEmail, normalizeEmail } from './src/core/auth';
+import {
+  authenticateWithPin,
+  createUserAccount,
+  isAdminUsername,
+  normalizeUsername,
+  resetAccountPin,
+} from './src/core/auth';
 import {
   calculateDailyProgress,
   calculateGoalProjection,
@@ -34,15 +40,14 @@ import {
   loadGlobalAuthState,
   loadUserState,
   saveAccounts,
-  saveSessionEmail,
+  saveSessionUsername,
   saveUsageEvents,
   saveUserLlmSettings,
   saveUserMeals,
   saveUserProfile,
   saveUserWeights,
-  upsertUserLogin,
 } from './src/storage/store';
-import { COLORS } from './src/theme/colors';
+import { COLORS, SHADOW } from './src/theme/colors';
 import {
   LlmSettings,
   MealEntry,
@@ -60,12 +65,10 @@ export default function App() {
   const [activeTab, setActiveTab] = useState<TabId>('today');
   const [selectedDate, setSelectedDate] = useState(() => formatIsoDate(new Date()));
 
-  // Global auth + admin telemetry state
-  const [currentUserEmail, setCurrentUserEmail] = useState<string | null>(null);
+  const [currentUsername, setCurrentUsername] = useState<string | null>(null);
   const [accounts, setAccounts] = useState<Record<string, UserAccount>>({});
   const [usageEvents, setUsageEvents] = useState<UsageEvent[]>([]);
 
-  // Per-user workspace state
   const [profile, setProfile] = useState<UserProfile>(DEFAULT_PROFILE);
   const [meals, setMeals] = useState<MealEntry[]>([]);
   const [weights, setWeights] = useState<WeightLogEntry[]>([]);
@@ -74,14 +77,14 @@ export default function App() {
   useEffect(() => {
     loadGlobalAuthState().then(async (globalState) => {
       let nextAccounts = globalState.accounts;
-      const email = globalState.currentUserEmail;
+      const uname = globalState.currentUsername;
 
-      if (email) {
-        if (!nextAccounts[email]) {
-          nextAccounts = { ...nextAccounts, [email]: createUserAccount(email) };
+      if (uname) {
+        if (!nextAccounts[uname]) {
+          nextAccounts = { ...nextAccounts, [uname]: createUserAccount(uname, '0000') };
           saveAccounts(nextAccounts).catch(() => {});
         }
-        const userState = await loadUserState(email);
+        const userState = await loadUserState(uname);
         setProfile(userState.profile);
         setMeals(userState.meals);
         setWeights(userState.weights);
@@ -90,17 +93,17 @@ export default function App() {
 
       setAccounts(nextAccounts);
       setUsageEvents(globalState.usageEvents);
-      setCurrentUserEmail(email);
+      setCurrentUsername(uname);
       setReady(true);
     });
   }, []);
 
   const currentAccount: UserAccount | null = useMemo(() => {
-    if (!currentUserEmail) return null;
-    return accounts[currentUserEmail] ?? createUserAccount(currentUserEmail);
-  }, [accounts, currentUserEmail]);
+    if (!currentUsername) return null;
+    return accounts[currentUsername] ?? createUserAccount(currentUsername, '0000');
+  }, [accounts, currentUsername]);
 
-  const isAdmin = currentAccount ? isAdminEmail(currentAccount.email) : false;
+  const isAdmin = currentAccount ? isAdminUsername(currentAccount.username) : false;
 
   const metabolism = useMemo(() => calculateMetabolism(profile), [profile]);
 
@@ -122,7 +125,6 @@ export default function App() {
     [meals, metabolism.tdee]
   );
 
-  // Use 7-day rolling deficit once 3+ days are logged; otherwise use target daily deficit
   const projection = useMemo(() => {
     const observed = rollingAvg && rollingAvg.daysLogged >= 3 ? rollingAvg.avgDeficit : undefined;
     return calculateGoalProjection(profile, observed);
@@ -156,45 +158,82 @@ export default function App() {
     });
   }
 
-  function patchAccount(email: string, updater: (acc: UserAccount) => UserAccount) {
-    const norm = normalizeEmail(email);
+  function patchAccount(username: string, updater: (acc: UserAccount) => UserAccount) {
+    const norm = normalizeUsername(username);
     setAccounts((prev) => {
-      const base = prev[norm] ?? createUserAccount(norm);
+      const base = prev[norm] ?? createUserAccount(norm, '0000');
       const next = { ...prev, [norm]: updater(base) };
       saveAccounts(next).catch(() => {});
       return next;
     });
   }
 
-  async function handleAuthenticated(rawEmail: string) {
-    const email = normalizeEmail(rawEmail);
+  async function hydrateSession(username: string) {
     setUserLoading(true);
-    const { accounts: nextAccounts, loginEvent } = upsertUserLogin(accounts, email);
-    setAccounts(nextAccounts);
-    saveAccounts(nextAccounts).catch(() => {});
-    saveSessionEmail(email).catch(() => {});
-    appendEvent(loginEvent);
-
-    const userState = await loadUserState(email);
+    const userState = await loadUserState(username);
     setProfile(userState.profile);
     setMeals(userState.meals);
     setWeights(userState.weights);
     setLlmSettings(userState.llmSettings);
-    setCurrentUserEmail(email);
+    setCurrentUsername(username);
     setActiveTab('today');
     setUserLoading(false);
   }
 
-  function handleSignOut() {
-    saveSessionEmail(null).catch(() => {});
-    setCurrentUserEmail(null);
+  function handleSignInWithPin(rawUsername: string, pin: string): { ok: boolean; error?: string } {
+    const now = Date.now();
+    const res = authenticateWithPin(accounts, rawUsername, pin, now);
+    if (!res.ok) {
+      return { ok: false, error: res.error };
+    }
+
+    setAccounts(res.accounts);
+    saveAccounts(res.accounts).catch(() => {});
+    saveSessionUsername(res.account.username).catch(() => {});
+    appendEvent({
+      id: `ev-login-${now}-${Math.random().toString(36).slice(2, 6)}`,
+      timestamp: now,
+      date: formatIsoDate(new Date(now)),
+      username: res.account.username,
+      type: 'login',
+    });
+
+    hydrateSession(res.account.username).catch(() => {});
+    return { ok: true };
+  }
+
+  function handleResetPin(rawUsername: string, newPin: string): { ok: boolean; error?: string } {
+    const now = Date.now();
+    const res = resetAccountPin(accounts, rawUsername, newPin, now);
+    if (!res.ok) {
+      return { ok: false, error: res.error };
+    }
+
+    setAccounts(res.accounts);
+    saveAccounts(res.accounts).catch(() => {});
+    saveSessionUsername(res.account.username).catch(() => {});
+    appendEvent({
+      id: `ev-reset-${now}-${Math.random().toString(36).slice(2, 6)}`,
+      timestamp: now,
+      date: formatIsoDate(new Date(now)),
+      username: res.account.username,
+      type: 'pin_reset',
+    });
+
+    hydrateSession(res.account.username).catch(() => {});
+    return { ok: true };
+  }
+
+  function handleLogout() {
+    saveSessionUsername(null).catch(() => {});
+    setCurrentUsername(null);
     setActiveTab('today');
   }
 
   function handleUpdateProfile(next: UserProfile) {
-    if (!currentUserEmail) return;
+    if (!currentUsername) return;
     setProfile(next);
-    saveUserProfile(currentUserEmail, next).catch(() => {});
+    saveUserProfile(currentUsername, next).catch(() => {});
   }
 
   function handlePhotoScanSuccess(meta: {
@@ -204,9 +243,9 @@ export default function App() {
     provider: string;
     model: string;
   }) {
-    if (!currentUserEmail) return;
+    if (!currentUsername) return;
     const now = Date.now();
-    patchAccount(currentUserEmail, (acc) => ({
+    patchAccount(currentUsername, (acc) => ({
       ...acc,
       uploadsUsed: acc.uploadsUsed + 1,
       totalTokensUsed: acc.totalTokensUsed + meta.tokensUsed,
@@ -217,7 +256,7 @@ export default function App() {
       id: `ev-scan-${now}-${Math.random().toString(36).slice(2, 6)}`,
       timestamp: now,
       date: formatIsoDate(new Date(now)),
-      userEmail: currentUserEmail,
+      username: currentUsername,
       type: 'photo_scan',
       provider: meta.provider,
       model: meta.model,
@@ -229,13 +268,13 @@ export default function App() {
   }
 
   function handlePhotoScanError(errorMessage: string, provider: string, model: string) {
-    if (!currentUserEmail) return;
+    if (!currentUsername) return;
     const now = Date.now();
     appendEvent({
       id: `ev-err-${now}-${Math.random().toString(36).slice(2, 6)}`,
       timestamp: now,
       date: formatIsoDate(new Date(now)),
-      userEmail: currentUserEmail,
+      username: currentUsername,
       type: 'photo_scan_error',
       provider,
       model,
@@ -244,15 +283,15 @@ export default function App() {
   }
 
   function handleSaveMeal(meal: MealEntry, sourceMethod: MealSourceMethod) {
-    if (!currentUserEmail) return;
+    if (!currentUsername) return;
     const now = Date.now();
     setMeals((prev) => {
       const next = [meal, ...prev];
-      saveUserMeals(currentUserEmail, next).catch(() => {});
+      saveUserMeals(currentUsername, next).catch(() => {});
       return next;
     });
 
-    patchAccount(currentUserEmail, (acc) => ({
+    patchAccount(currentUsername, (acc) => ({
       ...acc,
       totalMealsLogged: acc.totalMealsLogged + 1,
       lastActiveAt: now,
@@ -262,7 +301,7 @@ export default function App() {
       id: `ev-meal-${now}-${Math.random().toString(36).slice(2, 6)}`,
       timestamp: now,
       date: formatIsoDate(new Date(now)),
-      userEmail: currentUserEmail,
+      username: currentUsername,
       type: 'meal_logged',
       mealTitle: meal.title,
       sourceMethod,
@@ -274,36 +313,36 @@ export default function App() {
   }
 
   function handleDeleteMeal(mealId: string) {
-    if (!currentUserEmail) return;
+    if (!currentUsername) return;
     setMeals((prev) => {
       const next = prev.filter((m) => m.id !== mealId);
-      saveUserMeals(currentUserEmail, next).catch(() => {});
+      saveUserMeals(currentUsername, next).catch(() => {});
       return next;
     });
   }
 
   function handleLogWeight(entry: WeightLogEntry) {
-    if (!currentUserEmail) return;
+    if (!currentUsername) return;
     setWeights((prev) => {
       const filtered = prev.filter((w) => w.date !== entry.date);
       const next = [...filtered, entry].sort((a, b) => a.date.localeCompare(b.date));
-      saveUserWeights(currentUserEmail, next).catch(() => {});
+      saveUserWeights(currentUsername, next).catch(() => {});
       return next;
     });
   }
 
   function handleUpdateLlmSettings(next: LlmSettings) {
-    if (!currentUserEmail) return;
+    if (!currentUsername) return;
     setLlmSettings(next);
-    saveUserLlmSettings(currentUserEmail, next).catch(() => {});
+    saveUserLlmSettings(currentUsername, next).catch(() => {});
   }
 
-  function handleResetUserUploads(email: string) {
-    patchAccount(email, (acc) => ({ ...acc, uploadsUsed: 0 }));
+  function handleResetUserUploads(username: string) {
+    patchAccount(username, (acc) => ({ ...acc, uploadsUsed: 0 }));
   }
 
-  function handleAddUserCredits(email: string, extraScans: number) {
-    patchAccount(email, (acc) => ({ ...acc, uploadLimit: acc.uploadLimit + extraScans }));
+  function handleAddUserCredits(username: string, extraScans: number) {
+    patchAccount(username, (acc) => ({ ...acc, uploadLimit: acc.uploadLimit + extraScans }));
   }
 
   const tabs = useMemo(() => {
@@ -312,10 +351,33 @@ export default function App() {
       label: string;
       icon: keyof typeof Ionicons.glyphMap;
       activeIcon: keyof typeof Ionicons.glyphMap;
+      activeColor: string;
+      activeBg: string;
     }> = [
-      { id: 'today', label: 'Today', icon: 'today-outline', activeIcon: 'today' },
-      { id: 'scan', label: 'Snap', icon: 'camera-outline', activeIcon: 'camera' },
-      { id: 'goal', label: 'BMR & Goal', icon: 'analytics-outline', activeIcon: 'analytics' },
+      {
+        id: 'today',
+        label: 'Today',
+        icon: 'today-outline',
+        activeIcon: 'today',
+        activeColor: COLORS.primaryDark,
+        activeBg: COLORS.primarySoft,
+      },
+      {
+        id: 'scan',
+        label: 'Snap',
+        icon: 'camera-outline',
+        activeIcon: 'camera',
+        activeColor: COLORS.coral,
+        activeBg: COLORS.coralSoft,
+      },
+      {
+        id: 'goal',
+        label: 'Goal',
+        icon: 'analytics-outline',
+        activeIcon: 'analytics',
+        activeColor: COLORS.indigoDark,
+        activeBg: COLORS.indigoSoft,
+      },
     ];
     if (isAdmin) {
       base.push({
@@ -323,6 +385,8 @@ export default function App() {
         label: 'Admin',
         icon: 'shield-checkmark-outline',
         activeIcon: 'shield-checkmark',
+        activeColor: COLORS.sky,
+        activeBg: COLORS.skySoft,
       });
     }
     return base;
@@ -338,12 +402,17 @@ export default function App() {
               <ActivityIndicator size="large" color={COLORS.primary} />
             </View>
           ) : !currentAccount ? (
-            <AuthScreen onAuthenticated={handleAuthenticated} />
+            <AuthScreen
+              existingUsernames={Object.keys(accounts)}
+              onSignInWithPin={handleSignInWithPin}
+              onResetPin={handleResetPin}
+            />
           ) : (
             <>
               <View style={styles.screenArea}>
                 {activeTab === 'today' && (
                   <TodayScreen
+                    username={currentAccount.username}
                     selectedDate={selectedDate}
                     onChangeDate={setSelectedDate}
                     mealsForDay={mealsForDay}
@@ -357,6 +426,7 @@ export default function App() {
                     unitSystem={profile.unitSystem}
                     onOpenScan={() => setActiveTab('scan')}
                     onDeleteMeal={handleDeleteMeal}
+                    onLogout={handleLogout}
                   />
                 )}
 
@@ -383,47 +453,44 @@ export default function App() {
                     onUpdateProfile={handleUpdateProfile}
                     onLogWeight={handleLogWeight}
                     onUpdateLlmSettings={handleUpdateLlmSettings}
-                    onSignOut={handleSignOut}
+                    onSignOut={handleLogout}
                   />
                 )}
 
                 {activeTab === 'admin' && isAdmin && (
                   <AdminScreen
-                    adminEmail={currentAccount.email}
+                    adminUsername={currentAccount.username}
                     accounts={Object.values(accounts)}
                     usageEvents={usageEvents}
                     onResetUserUploads={handleResetUserUploads}
                     onAddUserCredits={handleAddUserCredits}
+                    onLogout={handleLogout}
                   />
                 )}
               </View>
 
-              {/* Bottom Navigation (4th Admin tab visible only for admin email) */}
-              <View style={styles.tabBar}>
+              {/* Colorful Pill-Highlighted Bottom Dock */}
+              <View style={[styles.tabBar, SHADOW.card]}>
                 {tabs.map((tab) => {
                   const active = activeTab === tab.id;
                   return (
                     <Pressable
                       key={tab.id}
-                      style={styles.tabBtn}
+                      style={[
+                        styles.tabBtn,
+                        active && { backgroundColor: tab.activeBg },
+                      ]}
                       onPress={() => setActiveTab(tab.id)}
                     >
                       <Ionicons
                         name={active ? tab.activeIcon : tab.icon}
-                        size={22}
-                        color={
-                          active
-                            ? tab.id === 'admin'
-                              ? COLORS.info
-                              : COLORS.primary
-                            : COLORS.textMuted
-                        }
+                        size={21}
+                        color={active ? tab.activeColor : COLORS.textMuted}
                       />
                       <Text
                         style={[
                           styles.tabLabel,
-                          active &&
-                            (tab.id === 'admin' ? styles.tabLabelAdminActive : styles.tabLabelActive),
+                          active && { color: tab.activeColor, fontWeight: '900' },
                         ]}
                       >
                         {tab.label}
@@ -443,7 +510,7 @@ export default function App() {
 const styles = StyleSheet.create({
   outerShell: {
     flex: 1,
-    backgroundColor: Platform.OS === 'web' ? '#E2E8F0' : COLORS.bg,
+    backgroundColor: Platform.OS === 'web' ? '#DCE6F9' : COLORS.bg,
     alignItems: 'center',
   },
   appFrame: {
@@ -465,24 +532,22 @@ const styles = StyleSheet.create({
     backgroundColor: COLORS.surface,
     borderTopWidth: 1,
     borderTopColor: COLORS.border,
+    paddingHorizontal: 10,
     paddingTop: 8,
     paddingBottom: 8,
+    gap: 6,
   },
   tabBtn: {
     flex: 1,
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 3,
+    gap: 2,
+    paddingVertical: 7,
+    borderRadius: 14,
   },
   tabLabel: {
     fontSize: 11,
     fontWeight: '700',
     color: COLORS.textMuted,
-  },
-  tabLabelActive: {
-    color: COLORS.primary,
-  },
-  tabLabelAdminActive: {
-    color: COLORS.info,
   },
 });

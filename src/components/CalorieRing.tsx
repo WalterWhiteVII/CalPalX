@@ -13,8 +13,8 @@ interface CalorieRingProps {
 }
 
 export const CalorieRing: React.FC<CalorieRingProps> = React.memo(
-  ({ intake, target, remaining, moodEmoji = '✨', moodBadge, size = 184 }) => {
-    const strokeWidth = 15;
+  ({ intake, target, remaining, moodEmoji = '✨', moodBadge, size = 196 }) => {
+    const strokeWidth = 17;
     const radius = (size - strokeWidth) / 2;
     const circumference = 2 * Math.PI * radius;
     const clampedRatio = Math.max(0, Math.min(1, target > 0 ? intake / target : 0));
@@ -27,28 +27,32 @@ export const CalorieRing: React.FC<CalorieRingProps> = React.memo(
         <Svg width={size} height={size} style={styles.svg}>
           <Defs>
             <LinearGradient id="calRingGrad" x1="0%" y1="0%" x2="100%" y2="100%">
-              <Stop
-                offset="0%"
-                stopColor={isOver ? COLORS.coral : COLORS.primaryBright}
-              />
-              <Stop
-                offset="100%"
-                stopColor={isOver ? COLORS.danger : COLORS.primaryTeal}
-              />
+              <Stop offset="0%" stopColor={isOver ? COLORS.coral : COLORS.primaryBright} />
+              <Stop offset="55%" stopColor={isOver ? COLORS.danger : COLORS.primaryTeal} />
+              <Stop offset="100%" stopColor={isOver ? '#BE123C' : COLORS.indigo} />
             </LinearGradient>
           </Defs>
 
-          {/* Soft track */}
+          {/* Soft tinted inner glow */}
+          <Circle
+            cx={size / 2}
+            cy={size / 2}
+            r={radius - strokeWidth / 2 - 4}
+            fill={isOver ? COLORS.dangerSoft : COLORS.primaryLighter}
+            opacity={0.75}
+          />
+
+          {/* Soft ring track */}
           <Circle
             cx={size / 2}
             cy={size / 2}
             r={radius}
-            stroke={COLORS.surfaceSubtle}
+            stroke={isOver ? '#FECDD3' : COLORS.indigoSoft}
             strokeWidth={strokeWidth}
             fill="none"
           />
 
-          {/* Vibrant gradient progress arc */}
+          {/* Vibrant multi-stop gradient progress arc */}
           {clampedRatio > 0 && (
             <Circle
               cx={size / 2}
@@ -97,17 +101,20 @@ const styles = StyleSheet.create({
   center: {
     alignItems: 'center',
     justifyContent: 'center',
-    paddingHorizontal: 14,
+    paddingHorizontal: 16,
   },
   moodPill: {
-    backgroundColor: COLORS.primarySoft,
-    paddingHorizontal: 9,
+    backgroundColor: COLORS.surface,
+    borderWidth: 1,
+    borderColor: COLORS.primaryBorder,
+    paddingHorizontal: 10,
     paddingVertical: 3,
     borderRadius: 99,
     marginBottom: 4,
   },
   moodPillOver: {
-    backgroundColor: COLORS.dangerSoft,
+    backgroundColor: COLORS.surface,
+    borderColor: COLORS.dangerBorder,
   },
   moodText: {
     fontSize: 10,
@@ -118,7 +125,7 @@ const styles = StyleSheet.create({
     color: COLORS.danger,
   },
   bigNum: {
-    fontSize: 33,
+    fontSize: 34,
     fontWeight: '900',
     color: COLORS.text,
     letterSpacing: -1,
@@ -128,14 +135,13 @@ const styles = StyleSheet.create({
   },
   label: {
     fontSize: 12,
-    fontWeight: '700',
+    fontWeight: '800',
     color: COLORS.textSecondary,
-    marginTop: 0,
   },
   sub: {
     fontSize: 11,
     color: COLORS.textMuted,
     marginTop: 3,
-    fontWeight: '600',
+    fontWeight: '700',
   },
 });

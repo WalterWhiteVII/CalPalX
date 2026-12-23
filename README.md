@@ -15,11 +15,11 @@ A simple, mobile-first calorie tracker built with **React Native (Expo + TypeScr
 
 ## Features
 
-- **Simple Email OTP Accounts & 5-Upload Limit**:
-  - Passwordless 6-digit email OTP sign-in (works immediately in local instant-OTP mode, or sends live emails via optional free EmailJS keys in `.env.local`).
+- **Simple Username + 4-Digit PIN Accounts & 5-Upload Limit**:
+  - Instant username (or email) + 4-digit PIN sign-in with 1-step **Reset PIN** and a 1-tap **Logout** button — zero email server required.
   - Each standard user account gets **5 AI photo uploads** (plus unlimited 0-token USDA & barcode logging) to protect your free-tier LLM quota.
 - **Admin Mode**:
-  - Signing in with the configured admin email unlocks an **Admin** tab with AI token usage, per-model scan counts, USDA grounding rate, active users, per-user quota controls (`Reset` / `+5 Scans`), and recent scan audit logs.
+  - Signing in as `varunm0594@gmail.com` (or `varunm0594`) unlocks an **Admin** tab with AI token usage, per-model scan counts, USDA grounding rate, active users, per-user quota controls (`Reset` / `+5 Scans`), and recent scan audit logs.
 - **Today Dashboard**: Calorie progress ring, macros (Protein / Carbs / Fat), daily history switcher, and logged meal breakdown with USDA grounding & token badges.
 - **1-Photo Snap + 0-Token Search & Barcode**: Snap or upload a single photo, search USDA/Open Food Facts directly with 0 tokens, or look up packaged foods by barcode.
 - **BMR, Deficit & Time to Goal Weight**:

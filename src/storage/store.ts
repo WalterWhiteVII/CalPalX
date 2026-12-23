@@ -1,6 +1,6 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { createUserAccount, isAdminEmail, normalizeEmail } from '../core/auth';
-import { DEFAULT_PROFILE, formatIsoDate } from '../core/metabolism';
+import { isAdminUsername, normalizeUsername } from '../core/auth';
+import { DEFAULT_PROFILE } from '../core/metabolism';
 import { exportNutritionCache, hydrateNutritionCache } from '../core/nutritionDb';
 import { DEFAULT_LLM_SETTINGS } from '../core/photoAnalyzer';
 import {
@@ -14,11 +14,11 @@ import {
 } from '../types';
 
 const GLOBAL_KEYS = {
-  SESSION_EMAIL: 'calpalx:session:email:v1',
+  SESSION_USER: 'calpalx:session:email:v1', // keep same key so active sessions migrate cleanly
   ACCOUNTS: 'calpalx:accounts:v1',
   USAGE_EVENTS: 'calpalx:usage_events:v1',
   NUTRITION_CACHE: 'calpalx:nutrition_cache:v1',
-  // Legacy single-user keys (used for one-time migration on first login)
+  // Legacy single-user keys
   LEGACY_PROFILE: 'calpalx:profile:v1',
   LEGACY_MEALS: 'calpalx:meals:v1',
   LEGACY_WEIGHTS: 'calpalx:weights:v1',
@@ -32,18 +32,18 @@ const DEPRECATED_GEMINI_MODELS = new Set([
   'gemini-1.5-flash',
 ]);
 
-function userKeys(rawEmail: string) {
-  const email = normalizeEmail(rawEmail);
+function userKeys(rawUsername: string) {
+  const uname = normalizeUsername(rawUsername);
   return {
-    PROFILE: `calpalx:u:${email}:profile:v1`,
-    MEALS: `calpalx:u:${email}:meals:v1`,
-    WEIGHTS: `calpalx:u:${email}:weights:v1`,
-    LLM_SETTINGS: `calpalx:u:${email}:llm_settings:v1`,
+    PROFILE: `calpalx:u:${uname}:profile:v1`,
+    MEALS: `calpalx:u:${uname}:meals:v1`,
+    WEIGHTS: `calpalx:u:${uname}:weights:v1`,
+    LLM_SETTINGS: `calpalx:u:${uname}:llm_settings:v1`,
   };
 }
 
 export interface GlobalAuthState {
-  currentUserEmail: string | null;
+  currentUsername: string | null;
   accounts: Record<string, UserAccount>;
   usageEvents: UsageEvent[];
 }
@@ -57,8 +57,8 @@ export interface UserPersistedState {
 
 export async function loadGlobalAuthState(): Promise<GlobalAuthState> {
   try {
-    const [sessionEmailRaw, accountsRaw, eventsRaw, cacheRaw] = await Promise.all([
-      AsyncStorage.getItem(GLOBAL_KEYS.SESSION_EMAIL),
+    const [sessionRaw, accountsRaw, eventsRaw, cacheRaw] = await Promise.all([
+      AsyncStorage.getItem(GLOBAL_KEYS.SESSION_USER),
       AsyncStorage.getItem(GLOBAL_KEYS.ACCOUNTS),
       AsyncStorage.getItem(GLOBAL_KEYS.USAGE_EVENTS),
       AsyncStorage.getItem(GLOBAL_KEYS.NUTRITION_CACHE),
@@ -68,35 +68,63 @@ export async function loadGlobalAuthState(): Promise<GlobalAuthState> {
       hydrateNutritionCache(JSON.parse(cacheRaw) as Record<string, NutritionPer100g>);
     }
 
-    const accounts: Record<string, UserAccount> = accountsRaw
-      ? (JSON.parse(accountsRaw) as Record<string, UserAccount>)
+    const rawAccounts = accountsRaw
+      ? (JSON.parse(accountsRaw) as Record<string, Partial<UserAccount> & { email?: string }>)
       : {};
 
-    // Ensure admin role stays synced if admin email is present
-    for (const key of Object.keys(accounts)) {
-      if (isAdminEmail(accounts[key].email)) {
-        accounts[key].role = 'admin';
-      }
+    // Normalize & migrate any older `email`-keyed accounts into `username`
+    const accounts: Record<string, UserAccount> = {};
+    for (const [k, raw] of Object.entries(rawAccounts)) {
+      const uname = normalizeUsername(raw.username ?? raw.email ?? k);
+      if (!uname) continue;
+      accounts[uname] = {
+        username: uname,
+        pinHash: raw.pinHash ?? '',
+        role: isAdminUsername(uname) ? 'admin' : raw.role ?? 'user',
+        createdAt: raw.createdAt ?? Date.now(),
+        lastLoginAt: raw.lastLoginAt ?? Date.now(),
+        lastActiveAt: raw.lastActiveAt ?? Date.now(),
+        uploadsUsed: raw.uploadsUsed ?? 0,
+        uploadLimit: raw.uploadLimit ?? 5,
+        totalMealsLogged: raw.totalMealsLogged ?? 0,
+        totalTokensUsed: raw.totalTokensUsed ?? 0,
+      };
     }
 
-    const usageEvents: UsageEvent[] = eventsRaw ? (JSON.parse(eventsRaw) as UsageEvent[]) : [];
-    const currentUserEmail = sessionEmailRaw ? normalizeEmail(sessionEmailRaw) : null;
+    const rawEvents = eventsRaw
+      ? (JSON.parse(eventsRaw) as Array<Partial<UsageEvent> & { userEmail?: string }>)
+      : [];
+    const usageEvents: UsageEvent[] = rawEvents.map((ev) => ({
+      id: ev.id ?? `ev-${Date.now()}`,
+      timestamp: ev.timestamp ?? Date.now(),
+      date: ev.date ?? '',
+      username: normalizeUsername(ev.username ?? ev.userEmail ?? 'unknown'),
+      type: ev.type ?? 'login',
+      provider: ev.provider,
+      model: ev.model,
+      tokensUsed: ev.tokensUsed,
+      groundedRatio: ev.groundedRatio,
+      mealTitle: ev.mealTitle,
+      sourceMethod: ev.sourceMethod,
+      errorMessage: ev.errorMessage,
+    }));
 
-    return { currentUserEmail, accounts, usageEvents };
+    const currentUsername = sessionRaw ? normalizeUsername(sessionRaw) : null;
+    return { currentUsername, accounts, usageEvents };
   } catch {
     return {
-      currentUserEmail: null,
+      currentUsername: null,
       accounts: {},
       usageEvents: [],
     };
   }
 }
 
-export async function saveSessionEmail(email: string | null): Promise<void> {
-  if (!email) {
-    await AsyncStorage.removeItem(GLOBAL_KEYS.SESSION_EMAIL);
+export async function saveSessionUsername(username: string | null): Promise<void> {
+  if (!username) {
+    await AsyncStorage.removeItem(GLOBAL_KEYS.SESSION_USER);
   } else {
-    await AsyncStorage.setItem(GLOBAL_KEYS.SESSION_EMAIL, normalizeEmail(email));
+    await AsyncStorage.setItem(GLOBAL_KEYS.SESSION_USER, normalizeUsername(username));
   }
 }
 
@@ -109,36 +137,8 @@ export async function saveUsageEvents(events: UsageEvent[]): Promise<void> {
   await AsyncStorage.setItem(GLOBAL_KEYS.USAGE_EVENTS, JSON.stringify(trimmed));
 }
 
-export function upsertUserLogin(
-  accounts: Record<string, UserAccount>,
-  rawEmail: string,
-  now: number = Date.now()
-): { accounts: Record<string, UserAccount>; account: UserAccount; loginEvent: UsageEvent } {
-  const email = normalizeEmail(rawEmail);
-  const existing = accounts[email];
-  const account: UserAccount = existing
-    ? {
-        ...existing,
-        role: isAdminEmail(email) ? 'admin' : existing.role,
-        lastLoginAt: now,
-        lastActiveAt: now,
-      }
-    : createUserAccount(email, now);
-
-  const nextAccounts = { ...accounts, [email]: account };
-  const loginEvent: UsageEvent = {
-    id: `ev-login-${now}-${Math.random().toString(36).slice(2, 6)}`,
-    timestamp: now,
-    date: formatIsoDate(new Date(now)),
-    userEmail: email,
-    type: 'login',
-  };
-
-  return { accounts: nextAccounts, account, loginEvent };
-}
-
-export async function loadUserState(rawEmail: string): Promise<UserPersistedState> {
-  const keys = userKeys(rawEmail);
+export async function loadUserState(rawUsername: string): Promise<UserPersistedState> {
+  const keys = userKeys(rawUsername);
   try {
     const [profileRaw, mealsRaw, weightsRaw, llmRaw] = await Promise.all([
       AsyncStorage.getItem(keys.PROFILE),
@@ -147,7 +147,6 @@ export async function loadUserState(rawEmail: string): Promise<UserPersistedStat
       AsyncStorage.getItem(keys.LLM_SETTINGS),
     ]);
 
-    // If this user has no scoped data yet, check legacy single-user keys once
     const [legacyProfileRaw, legacyMealsRaw, legacyWeightsRaw, legacyLlmRaw] =
       !profileRaw && !mealsRaw
         ? await Promise.all([
@@ -187,7 +186,6 @@ export async function loadUserState(rawEmail: string): Promise<UserPersistedStat
         }
       : DEFAULT_LLM_SETTINGS;
 
-    // Clear legacy keys after migrating once so other accounts start clean
     if (legacyProfileRaw || legacyMealsRaw || legacyWeightsRaw) {
       await Promise.all([
         AsyncStorage.setItem(keys.PROFILE, JSON.stringify(profile)),
@@ -211,20 +209,20 @@ export async function loadUserState(rawEmail: string): Promise<UserPersistedStat
   }
 }
 
-export async function saveUserProfile(email: string, profile: UserProfile): Promise<void> {
-  await AsyncStorage.setItem(userKeys(email).PROFILE, JSON.stringify(profile));
+export async function saveUserProfile(username: string, profile: UserProfile): Promise<void> {
+  await AsyncStorage.setItem(userKeys(username).PROFILE, JSON.stringify(profile));
 }
 
-export async function saveUserMeals(email: string, meals: MealEntry[]): Promise<void> {
-  await AsyncStorage.setItem(userKeys(email).MEALS, JSON.stringify(meals));
+export async function saveUserMeals(username: string, meals: MealEntry[]): Promise<void> {
+  await AsyncStorage.setItem(userKeys(username).MEALS, JSON.stringify(meals));
 }
 
-export async function saveUserWeights(email: string, weights: WeightLogEntry[]): Promise<void> {
-  await AsyncStorage.setItem(userKeys(email).WEIGHTS, JSON.stringify(weights));
+export async function saveUserWeights(username: string, weights: WeightLogEntry[]): Promise<void> {
+  await AsyncStorage.setItem(userKeys(username).WEIGHTS, JSON.stringify(weights));
 }
 
-export async function saveUserLlmSettings(email: string, settings: LlmSettings): Promise<void> {
-  await AsyncStorage.setItem(userKeys(email).LLM_SETTINGS, JSON.stringify(settings));
+export async function saveUserLlmSettings(username: string, settings: LlmSettings): Promise<void> {
+  await AsyncStorage.setItem(userKeys(username).LLM_SETTINGS, JSON.stringify(settings));
 }
 
 export async function persistNutritionCache(): Promise<void> {

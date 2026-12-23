@@ -1,126 +1,58 @@
-import { AdminStatsSummary, OtpChallenge, UsageEvent, UserAccount } from '../types';
+import { AdminStatsSummary, UsageEvent, UserAccount } from '../types';
 import { formatIsoDate } from './metabolism';
 
+export const ADMIN_IDENTIFIERS = new Set(['varunm0594@gmail.com', 'varunm0594']);
 export const ADMIN_EMAIL = 'varunm0594@gmail.com';
 export const DEFAULT_UPLOAD_LIMIT = 5;
-export const OTP_TTL_MS = 5 * 60 * 1000; // 5 minutes
-export const MAX_OTP_ATTEMPTS = 5;
 
-export function normalizeEmail(email: string): string {
-  return email.trim().toLowerCase();
-}
-
-export function isValidEmail(email: string): boolean {
-  const clean = normalizeEmail(email);
-  return /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(clean);
-}
-
-export function isAdminEmail(email: string): boolean {
-  return normalizeEmail(email) === ADMIN_EMAIL;
+export function normalizeUsername(raw: string): string {
+  return raw.trim().toLowerCase();
 }
 
 /**
- * Generates a 6-digit numeric OTP code (100000..999999).
+ * Allows simple usernames (3-40 chars: letters, numbers, ., _, -, @) so both
+ * short handles like `alex` and emails like `varunm0594@gmail.com` work smoothly.
  */
-export function generateOtpCode(): string {
-  const random = Math.floor(100000 + Math.random() * 900000);
-  return String(random);
+export function isValidUsername(raw: string): boolean {
+  const clean = normalizeUsername(raw);
+  return /^[a-z0-9._@-]{3,50}$/.test(clean);
+}
+
+export function isValidPin(pin: string): boolean {
+  return /^\d{4}$/.test(pin.trim());
+}
+
+export function isAdminUsername(raw: string): boolean {
+  return ADMIN_IDENTIFIERS.has(normalizeUsername(raw));
 }
 
 /**
- * Creates a fresh OTP challenge and optionally sends it via EmailJS if configured in .env.local.
- * Falls back cleanly to instant on-screen OTP mode when no email service keys are configured.
+ * Deterministic lightweight hash for storing a 4-digit PIN locally without raw plaintext.
  */
-export async function createAndSendOtpChallenge(
-  rawEmail: string,
+export function hashPin(username: string, pin: string): string {
+  const input = `calpalx:${normalizeUsername(username)}:${pin.trim()}`;
+  let h1 = 0xdeadbeef;
+  let h2 = 0x41c6ce57;
+  for (let i = 0; i < input.length; i++) {
+    const ch = input.charCodeAt(i);
+    h1 = Math.imul(h1 ^ ch, 2654435761);
+    h2 = Math.imul(h2 ^ ch, 1597334677);
+  }
+  h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909);
+  h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909);
+  return `pin_${(h2 >>> 0).toString(16)}_${(h1 >>> 0).toString(16)}`;
+}
+
+export function createUserAccount(
+  rawUsername: string,
+  pin: string,
   now: number = Date.now()
-): Promise<OtpChallenge> {
-  const email = normalizeEmail(rawEmail);
-  if (!isValidEmail(email)) {
-    throw new Error('Please enter a valid email address.');
-  }
-
-  const code = generateOtpCode();
-  const expiresAt = now + OTP_TTL_MS;
-
-  const serviceId =
-    typeof process !== 'undefined' ? process.env?.EXPO_PUBLIC_EMAILJS_SERVICE_ID?.trim() : '';
-  const templateId =
-    typeof process !== 'undefined' ? process.env?.EXPO_PUBLIC_EMAILJS_TEMPLATE_ID?.trim() : '';
-  const publicKey =
-    typeof process !== 'undefined' ? process.env?.EXPO_PUBLIC_EMAILJS_PUBLIC_KEY?.trim() : '';
-
-  let deliveryMode: 'emailjs' | 'instant_local' = 'instant_local';
-
-  if (serviceId && templateId && publicKey) {
-    try {
-      const res = await fetch('https://api.emailjs.com/api/v1.0/email/send', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          service_id: serviceId,
-          template_id: templateId,
-          user_id: publicKey,
-          template_params: {
-            to_email: email,
-            otp_code: code,
-            app_name: 'CalPalX',
-          },
-        }),
-      });
-      if (res.ok) {
-        deliveryMode = 'emailjs';
-      }
-    } catch {
-      // Fall back to local instant OTP delivery if network or EmailJS fails
-      deliveryMode = 'instant_local';
-    }
-  }
-
+): UserAccount {
+  const username = normalizeUsername(rawUsername);
   return {
-    email,
-    code,
-    expiresAt,
-    attempts: 0,
-    deliveryMode,
-  };
-}
-
-export function verifyOtpChallenge(
-  challenge: OtpChallenge | null,
-  inputCode: string,
-  now: number = Date.now()
-): { ok: boolean; error?: string; updatedChallenge?: OtpChallenge } {
-  if (!challenge) {
-    return { ok: false, error: 'Request an OTP code first.' };
-  }
-  if (now > challenge.expiresAt) {
-    return { ok: false, error: 'OTP expired. Request a fresh 6-digit code.' };
-  }
-  if (challenge.attempts >= MAX_OTP_ATTEMPTS) {
-    return { ok: false, error: 'Too many incorrect attempts. Request a new code.' };
-  }
-
-  const cleanInput = inputCode.replace(/\s+/g, '');
-  if (cleanInput !== challenge.code) {
-    return {
-      ok: false,
-      error: 'Incorrect 6-digit code. Please try again.',
-      updatedChallenge: { ...challenge, attempts: challenge.attempts + 1 },
-    };
-  }
-
-  return { ok: true };
-}
-
-/**
- * Creates a brand-new user account record with the default 5-upload quota (or admin role).
- */
-export function createUserAccount(rawEmail: string, now: number = Date.now()): UserAccount {
-  const email = normalizeEmail(rawEmail);
-  return {
-    email,
-    role: isAdminEmail(email) ? 'admin' : 'user',
+    username,
+    pinHash: hashPin(username, pin),
+    role: isAdminUsername(username) ? 'admin' : 'user',
     createdAt: now,
     lastLoginAt: now,
     lastActiveAt: now,
@@ -132,8 +64,113 @@ export function createUserAccount(rawEmail: string, now: number = Date.now()): U
 }
 
 /**
+ * Signs in an existing user or creates a new account if username is new.
+ */
+export function authenticateWithPin(
+  accounts: Record<string, UserAccount>,
+  rawUsername: string,
+  rawPin: string,
+  now: number = Date.now()
+):
+  | { ok: true; isNewUser: boolean; account: UserAccount; accounts: Record<string, UserAccount> }
+  | { ok: false; error: string } {
+  const username = normalizeUsername(rawUsername);
+  const pin = rawPin.trim();
+
+  if (!isValidUsername(username)) {
+    return {
+      ok: false,
+      error: 'Enter a username (3+ letters/numbers) or email.',
+    };
+  }
+  if (!isValidPin(pin)) {
+    return {
+      ok: false,
+      error: 'PIN must be exactly 4 digits (e.g. 1234).',
+    };
+  }
+
+  const existing = accounts[username];
+  if (!existing) {
+    const created = createUserAccount(username, pin, now);
+    return {
+      ok: true,
+      isNewUser: true,
+      account: created,
+      accounts: { ...accounts, [username]: created },
+    };
+  }
+
+  const expectedHash = hashPin(username, pin);
+  // If account was migrated from legacy OTP without a pinHash, set this PIN automatically
+  if (!existing.pinHash || existing.pinHash === expectedHash) {
+    const updated: UserAccount = {
+      ...existing,
+      pinHash: expectedHash,
+      role: isAdminUsername(username) ? 'admin' : existing.role,
+      lastLoginAt: now,
+      lastActiveAt: now,
+    };
+    return {
+      ok: true,
+      isNewUser: false,
+      account: updated,
+      accounts: { ...accounts, [username]: updated },
+    };
+  }
+
+  return {
+    ok: false,
+    error: 'Wrong 4-digit PIN. Tap "Forgot PIN?" below for an instant reset.',
+  };
+}
+
+/**
+ * Easy 1-step PIN reset for any existing account.
+ */
+export function resetAccountPin(
+  accounts: Record<string, UserAccount>,
+  rawUsername: string,
+  newPin: string,
+  now: number = Date.now()
+):
+  | { ok: true; account: UserAccount; accounts: Record<string, UserAccount> }
+  | { ok: false; error: string } {
+  const username = normalizeUsername(rawUsername);
+  const pin = newPin.trim();
+
+  if (!isValidUsername(username)) {
+    return { ok: false, error: 'Enter your username to reset its PIN.' };
+  }
+  if (!isValidPin(pin)) {
+    return { ok: false, error: 'New PIN must be exactly 4 digits.' };
+  }
+
+  const existing = accounts[username];
+  if (!existing) {
+    return {
+      ok: false,
+      error: `No account found for "${username}". Just sign in to create it!`,
+    };
+  }
+
+  const updated: UserAccount = {
+    ...existing,
+    pinHash: hashPin(username, pin),
+    lastLoginAt: now,
+    lastActiveAt: now,
+  };
+
+  return {
+    ok: true,
+    account: updated,
+    accounts: { ...accounts, [username]: updated },
+  };
+}
+
+/**
  * Checks whether a user can perform another AI photo upload.
- * Admin account (varunm0594@gmail.com) has unlimited photo uploads.
+ * Admin account (varunm0594@gmail.com / varunm0594) has unlimited photo uploads.
  */
 export function getUploadQuotaStatus(account: UserAccount): {
   allowed: boolean;
@@ -142,7 +179,7 @@ export function getUploadQuotaStatus(account: UserAccount): {
   limit: number;
   remaining: number;
 } {
-  const isUnlimited = account.role === 'admin' || isAdminEmail(account.email);
+  const isUnlimited = account.role === 'admin' || isAdminUsername(account.username);
   const limit = account.uploadLimit ?? DEFAULT_UPLOAD_LIMIT;
   const used = account.uploadsUsed ?? 0;
 
@@ -188,7 +225,7 @@ export function computeAdminStats(
 
   for (const ev of events) {
     if (ev.date === todayIso) {
-      activeUsersTodaySet.add(ev.userEmail);
+      activeUsersTodaySet.add(ev.username);
     }
 
     if (ev.type === 'photo_scan') {
@@ -216,10 +253,9 @@ export function computeAdminStats(
     }
   }
 
-  // Include users who logged in today even if they have no events yet
   for (const acc of accounts) {
     if (formatIsoDate(new Date(acc.lastActiveAt)) === todayIso) {
-      activeUsersTodaySet.add(acc.email);
+      activeUsersTodaySet.add(acc.username);
     }
   }
 

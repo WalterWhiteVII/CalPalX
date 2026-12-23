@@ -321,10 +321,12 @@ export const ScanScreen: React.FC<ScanScreenProps> = ({
       keyboardShouldPersistTaps="handled"
       showsVerticalScrollIndicator={false}
     >
-      <Text style={styles.screenTitle}>Log a Meal</Text>
-      <Text style={styles.screenSub}>
-        1 photo + deterministic USDA & Open Food Facts grounding
-      </Text>
+      <View style={[styles.scanBanner, SHADOW.card]}>
+        <Text style={styles.screenTitle}>📸 Log a Meal</Text>
+        <Text style={styles.screenSub}>
+          1 photo + deterministic USDA & Open Food Facts grounding
+        </Text>
+      </View>
 
       {/* Mode Switcher */}
       <View style={styles.modeTabs}>
@@ -623,15 +625,21 @@ const styles = StyleSheet.create({
     paddingBottom: 36,
     gap: 12,
   },
+  scanBanner: {
+    backgroundColor: COLORS.coral,
+    borderRadius: 22,
+    padding: 16,
+    gap: 3,
+  },
   screenTitle: {
     fontSize: 22,
     fontWeight: '900',
-    color: COLORS.text,
+    color: '#FFFFFF',
   },
   screenSub: {
-    fontSize: 13,
-    color: COLORS.textSecondary,
-    marginTop: -6,
+    fontSize: 12,
+    color: '#FFEDD5',
+    fontWeight: '700',
   },
   modeTabs: {
     flexDirection: 'row',
@@ -650,7 +658,7 @@ const styles = StyleSheet.create({
     borderRadius: 10,
   },
   modeTabActive: {
-    backgroundColor: COLORS.text,
+    backgroundColor: COLORS.indigoDark,
   },
   modeTabText: {
     fontSize: 12,
@@ -730,7 +738,7 @@ const styles = StyleSheet.create({
     borderRadius: 12,
   },
   photoBtnPrimary: {
-    backgroundColor: COLORS.primary,
+    backgroundColor: COLORS.coral,
   },
   photoBtnPrimaryText: {
     color: '#FFFFFF',

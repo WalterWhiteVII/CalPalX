@@ -1,51 +1,62 @@
 import { describe, expect, it } from 'vitest';
 import {
   ADMIN_EMAIL,
+  authenticateWithPin,
   computeAdminStats,
-  createAndSendOtpChallenge,
   createUserAccount,
   DEFAULT_UPLOAD_LIMIT,
   getUploadQuotaStatus,
-  isAdminEmail,
-  isValidEmail,
-  OTP_TTL_MS,
-  verifyOtpChallenge,
+  isAdminUsername,
+  isValidPin,
+  isValidUsername,
+  resetAccountPin,
 } from './auth';
-import { UsageEvent } from '../types';
+import { UsageEvent, UserAccount } from '../types';
 
-describe('auth, 5-upload quota, and admin analytics', () => {
-  it('validates emails and recognizes admin email case-insensitively', () => {
-    expect(isValidEmail('user@example.com')).toBe(true);
-    expect(isValidEmail('bad-email')).toBe(false);
-    expect(isAdminEmail('VarunM0594@Gmail.com')).toBe(true);
-    expect(isAdminEmail(ADMIN_EMAIL)).toBe(true);
-    expect(isAdminEmail('other@gmail.com')).toBe(false);
+describe('username + 4-digit PIN auth, easy reset, 5-upload quota, and admin analytics', () => {
+  it('validates usernames, PINs, and admin accounts case-insensitively', () => {
+    expect(isValidUsername('alex99')).toBe(true);
+    expect(isValidUsername('varunm0594@gmail.com')).toBe(true);
+    expect(isValidUsername('ab')).toBe(false);
+    expect(isValidPin('4821')).toBe(true);
+    expect(isValidPin('12')).toBe(false);
+    expect(isValidPin('abcd')).toBe(false);
+
+    expect(isAdminUsername('VarunM0594@Gmail.com')).toBe(true);
+    expect(isAdminUsername('varunm0594')).toBe(true);
+    expect(isAdminUsername('alex99')).toBe(false);
   });
 
-  it('generates and verifies 6-digit OTP with expiry and attempt protection', async () => {
-    const now = 1_700_000_000_000;
-    const challenge = await createAndSendOtpChallenge('alice@example.com', now);
-    expect(challenge.code).toMatch(/^\d{6}$/);
-    expect(challenge.deliveryMode).toBe('instant_local');
+  it('creates a new account, verifies PIN on return, and supports easy PIN reset', () => {
+    const accounts: Record<string, UserAccount> = {};
 
-    // Wrong code increments attempts
-    const bad = verifyOtpChallenge(challenge, '000000', now + 1000);
-    expect(bad.ok).toBe(false);
-    expect(bad.updatedChallenge?.attempts).toBe(1);
+    // First sign-in creates account
+    const created = authenticateWithPin(accounts, 'alex', '1234', 1000);
+    expect(created.ok).toBe(true);
+    if (!created.ok) return;
+    expect(created.isNewUser).toBe(true);
+    expect(created.account.uploadLimit).toBe(DEFAULT_UPLOAD_LIMIT);
 
-    // Expired code fails
-    const expired = verifyOtpChallenge(challenge, challenge.code, now + OTP_TTL_MS + 1);
-    expect(expired.ok).toBe(false);
+    // Wrong PIN fails
+    const wrong = authenticateWithPin(created.accounts, 'alex', '9999', 2000);
+    expect(wrong.ok).toBe(false);
 
-    // Valid code within TTL succeeds
-    const good = verifyOtpChallenge(challenge, challenge.code, now + 5000);
-    expect(good.ok).toBe(true);
+    // Correct PIN succeeds
+    const right = authenticateWithPin(created.accounts, 'alex', '1234', 3000);
+    expect(right.ok).toBe(true);
+
+    // Easy PIN reset updates PIN immediately
+    const reset = resetAccountPin(created.accounts, 'alex', '5678', 4000);
+    expect(reset.ok).toBe(true);
+    if (!reset.ok) return;
+
+    // Old PIN rejected, new PIN accepted
+    expect(authenticateWithPin(reset.accounts, 'alex', '1234', 5000).ok).toBe(false);
+    expect(authenticateWithPin(reset.accounts, 'alex', '5678', 6000).ok).toBe(true);
   });
 
   it('enforces the 5-upload limit for regular users and unlimited for admin', () => {
-    const user = createUserAccount('testuser@example.com');
-    expect(user.role).toBe('user');
-    expect(user.uploadLimit).toBe(DEFAULT_UPLOAD_LIMIT);
+    const user = createUserAccount('testuser', '1111');
     expect(getUploadQuotaStatus(user)).toMatchObject({
       allowed: true,
       isUnlimited: false,
@@ -60,7 +71,7 @@ describe('auth, 5-upload quota, and admin analytics', () => {
       remaining: 0,
     });
 
-    const admin = createUserAccount('varunm0594@gmail.com');
+    const admin = createUserAccount(ADMIN_EMAIL, '0000');
     expect(admin.role).toBe('admin');
     expect(getUploadQuotaStatus({ ...admin, uploadsUsed: 99 })).toMatchObject({
       allowed: true,
@@ -69,18 +80,18 @@ describe('auth, 5-upload quota, and admin analytics', () => {
   });
 
   it('computes AI usage and app stats accurately for the admin dashboard', () => {
-    const refDate = new Date(2026, 11, 23); // 2026-12-23
+    const refDate = new Date(2026, 11, 23);
     const ts = refDate.getTime();
-    const alice = { ...createUserAccount('alice@example.com', ts), uploadsUsed: 5 };
-    const bob = { ...createUserAccount('bob@example.com', ts - 86400_000 * 3), uploadsUsed: 2 };
-    const admin = createUserAccount(ADMIN_EMAIL, ts);
+    const alice = { ...createUserAccount('alice', '1111', ts), uploadsUsed: 5 };
+    const bob = { ...createUserAccount('bob', '2222', ts - 86400_000 * 3), uploadsUsed: 2 };
+    const admin = createUserAccount(ADMIN_EMAIL, '9999', ts);
 
     const events: UsageEvent[] = [
       {
         id: '1',
         timestamp: ts,
         date: '2026-12-23',
-        userEmail: 'alice@example.com',
+        username: 'alice',
         type: 'photo_scan',
         model: 'gemini-3.5-flash-lite',
         tokensUsed: 320,
@@ -90,7 +101,7 @@ describe('auth, 5-upload quota, and admin analytics', () => {
         id: '2',
         timestamp: ts,
         date: '2026-12-23',
-        userEmail: 'bob@example.com',
+        username: 'bob',
         type: 'photo_scan',
         model: 'gemini-3.5-flash-lite',
         tokensUsed: 400,
@@ -100,7 +111,7 @@ describe('auth, 5-upload quota, and admin analytics', () => {
         id: '3',
         timestamp: ts,
         date: '2026-12-23',
-        userEmail: 'alice@example.com',
+        username: 'alice',
         type: 'meal_logged',
         sourceMethod: 'photo',
       },
@@ -108,7 +119,7 @@ describe('auth, 5-upload quota, and admin analytics', () => {
         id: '4',
         timestamp: ts,
         date: '2026-12-23',
-        userEmail: 'bob@example.com',
+        username: 'bob',
         type: 'meal_logged',
         sourceMethod: 'search',
       },

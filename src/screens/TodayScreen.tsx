@@ -24,6 +24,7 @@ import {
 } from '../types';
 
 interface TodayScreenProps {
+  username: string;
   selectedDate: string;
   onChangeDate: (isoDate: string) => void;
   mealsForDay: MealEntry[];
@@ -37,6 +38,7 @@ interface TodayScreenProps {
   unitSystem: UnitSystem;
   onOpenScan: () => void;
   onDeleteMeal: (mealId: string) => void;
+  onLogout: () => void;
 }
 
 const MEAL_EMOJI: Record<MealType, string> = {
@@ -54,6 +56,7 @@ function shiftIsoDate(isoDate: string, deltaDays: number): string {
 }
 
 export const TodayScreen: React.FC<TodayScreenProps> = ({
+  username,
   selectedDate,
   onChangeDate,
   mealsForDay,
@@ -67,33 +70,40 @@ export const TodayScreen: React.FC<TodayScreenProps> = ({
   unitSystem,
   onOpenScan,
   onDeleteMeal,
+  onLogout,
 }) => {
   const todayIso = formatIsoDate(new Date());
   const isToday = selectedDate === todayIso;
+  const displayName = username.includes('@') ? username.split('@')[0] : username;
 
-  // Lightweight macro targets (30% protein, 40% carbs, 30% fat of daily target)
   const proteinGoalG = Math.max(60, Math.round((metabolism.dailyTargetCalories * 0.3) / 4));
   const carbsGoalG = Math.max(80, Math.round((metabolism.dailyTargetCalories * 0.4) / 4));
   const fatGoalG = Math.max(35, Math.round((metabolism.dailyTargetCalories * 0.3) / 9));
 
-  const macroBars = [
+  const macroCards = [
     {
+      emoji: '💪',
       label: 'Protein',
       value: progress.macros.proteinG,
       goal: proteinGoalG,
       color: COLORS.protein,
+      bg: COLORS.proteinSoft,
     },
     {
+      emoji: '⚡',
       label: 'Carbs',
       value: progress.macros.carbsG,
       goal: carbsGoalG,
       color: COLORS.carbs,
+      bg: COLORS.carbsSoft,
     },
     {
+      emoji: '🥑',
       label: 'Fat',
       value: progress.macros.fatG,
       goal: fatGoalG,
       color: COLORS.fat,
+      bg: COLORS.fatSoft,
     },
   ];
 
@@ -103,31 +113,41 @@ export const TodayScreen: React.FC<TodayScreenProps> = ({
       contentContainerStyle={styles.content}
       showsVerticalScrollIndicator={false}
     >
-      {/* Header + Date Selector */}
-      <View style={styles.header}>
-        <View>
-          <View style={styles.brandRow}>
-            <Text style={styles.brand}>CalPalX</Text>
-            {weeklyProgress.streakDays > 0 && (
-              <View style={styles.miniStreak}>
-                <Text style={styles.miniStreakText}>🔥 {weeklyProgress.streakDays}</Text>
-              </View>
-            )}
+      {/* Vibrant Colorful Top Hero Banner */}
+      <View style={[styles.topBanner, SHADOW.card]}>
+        <View style={styles.bannerTopRow}>
+          <View style={styles.brandGroup}>
+            <Text style={styles.brand}>🥑 CalPalX</Text>
+            <Text style={styles.greeting}>Hey, {displayName}!</Text>
           </View>
-          <Text style={styles.tagline}>1-photo tracking · USDA grounded</Text>
+
+          <View style={styles.bannerActions}>
+            <View style={styles.streakBadge}>
+              <Text style={styles.streakBadgeText}>🔥 {weeklyProgress.streakDays}d</Text>
+            </View>
+            <Pressable
+              style={({ pressed }) => [styles.logoutBtn, pressed && styles.ctaPressed]}
+              onPress={onLogout}
+              accessibilityLabel="Log out"
+            >
+              <Ionicons name="log-out-outline" size={15} color="#FFFFFF" />
+              <Text style={styles.logoutText}>Logout</Text>
+            </Pressable>
+          </View>
         </View>
 
-        <View style={styles.datePicker}>
+        {/* Crisp Floating Date Picker inside Banner */}
+        <View style={styles.dateBar}>
           <Pressable
             style={styles.dateArrow}
             onPress={() => onChangeDate(shiftIsoDate(selectedDate, -1))}
             hitSlop={8}
           >
-            <Ionicons name="chevron-back" size={18} color={COLORS.text} />
+            <Ionicons name="chevron-back" size={18} color="#FFFFFF" />
           </Pressable>
           <Pressable onPress={() => onChangeDate(todayIso)}>
             <Text style={styles.dateLabel}>
-              {isToday ? 'Today' : formatFriendlyDate(selectedDate)}
+              {isToday ? '📅 Today' : `📅 ${formatFriendlyDate(selectedDate)}`}
             </Text>
           </Pressable>
           <Pressable
@@ -136,16 +156,12 @@ export const TodayScreen: React.FC<TodayScreenProps> = ({
             onPress={() => onChangeDate(shiftIsoDate(selectedDate, 1))}
             hitSlop={8}
           >
-            <Ionicons
-              name="chevron-forward"
-              size={18}
-              color={isToday ? COLORS.textMuted : COLORS.text}
-            />
+            <Ionicons name="chevron-forward" size={18} color="#FFFFFF" />
           </Pressable>
         </View>
       </View>
 
-      {/* Hero Gradient Ring + Dynamic Mood + Macro Fill Bars */}
+      {/* Hero Multi-Color Gradient Ring + Vibrant Macro Tiles */}
       <View style={[styles.heroCard, SHADOW.card]}>
         <CalorieRing
           intake={progress.intakeCalories}
@@ -157,29 +173,34 @@ export const TodayScreen: React.FC<TodayScreenProps> = ({
 
         <Text style={styles.moodMessage}>{dailyMood.message}</Text>
 
+        {/* Color-tinted Macro Mini-Cards */}
         <View style={styles.macrosRow}>
-          {macroBars.map((m) => {
+          {macroCards.map((m) => {
             const fillPct = Math.min(100, Math.round((m.value / m.goal) * 100));
             return (
-              <View key={m.label} style={styles.macroCol}>
-                <View style={styles.macroTopRow}>
-                  <Text style={styles.macroLabel}>{m.label}</Text>
-                  <Text style={styles.macroValue}>{m.value}g</Text>
-                </View>
+              <View key={m.label} style={[styles.macroTile, { backgroundColor: m.bg }]}>
+                <Text style={[styles.macroLabel, { color: m.color }]}>
+                  {m.emoji} {m.label}
+                </Text>
+                <Text style={styles.macroValue}>{m.value}g</Text>
                 <View style={styles.macroTrack}>
                   <View
                     style={[
                       styles.macroFill,
-                      { width: `${Math.max(fillPct > 0 ? 6 : 0, fillPct)}%`, backgroundColor: m.color },
+                      {
+                        width: `${Math.max(fillPct > 0 ? 8 : 0, fillPct)}%`,
+                        backgroundColor: m.color,
+                      },
                     ]}
                   />
                 </View>
-                <Text style={styles.macroGoal}>/ {m.goal}g</Text>
+                <Text style={styles.macroGoal}>goal {m.goal}g</Text>
               </View>
             );
           })}
         </View>
 
+        {/* Punchy Coral-Orange 1-Photo CTA */}
         <Pressable
           style={({ pressed }) => [styles.primaryCta, SHADOW.cta, pressed && styles.ctaPressed]}
           onPress={onOpenScan}
@@ -196,7 +217,7 @@ export const TodayScreen: React.FC<TodayScreenProps> = ({
         unitSystem={unitSystem}
       />
 
-      {/* BMR, TDEE, Deficit & Time to Goal Weight */}
+      {/* Colorful BMR, TDEE, Deficit & Time to Goal Weight */}
       <DeficitBanner
         metabolism={metabolism}
         progress={progress}
@@ -208,9 +229,11 @@ export const TodayScreen: React.FC<TodayScreenProps> = ({
       {/* Meals List */}
       <View style={styles.sectionHeader}>
         <Text style={styles.sectionTitle}>
-          {isToday ? "Today's Meals" : `Meals (${formatFriendlyDate(selectedDate)})`}
+          🍽️ {isToday ? "Today's Meals" : `Meals (${formatFriendlyDate(selectedDate)})`}
         </Text>
-        <Text style={styles.sectionCount}>{mealsForDay.length} logged</Text>
+        <View style={styles.countPill}>
+          <Text style={styles.sectionCount}>{mealsForDay.length} logged</Text>
+        </View>
       </View>
 
       {mealsForDay.length === 0 ? (
@@ -218,10 +241,10 @@ export const TodayScreen: React.FC<TodayScreenProps> = ({
           style={({ pressed }) => [styles.emptyCard, pressed && styles.ctaPressed]}
           onPress={onOpenScan}
         >
-          <Text style={styles.emptyEmoji}>📸</Text>
-          <Text style={styles.emptyTitle}>Ready for your first meal?</Text>
+          <Text style={styles.emptyEmoji}>📸✨</Text>
+          <Text style={styles.emptyTitle}>Snap your first meal!</Text>
           <Text style={styles.emptyBody}>
-            Tap here to snap 1 photo or use instant 0-token USDA search.
+            Tap here to track calories with 1 photo or instant 0-token USDA search.
           </Text>
         </Pressable>
       ) : (
@@ -241,19 +264,19 @@ export const TodayScreen: React.FC<TodayScreenProps> = ({
                   {meal.title}
                 </Text>
                 <Text style={styles.mealSub}>
-                  {MEAL_EMOJI[meal.mealType]} {meal.mealType.toUpperCase()} • {meal.items.length} item
-                  {meal.items.length === 1 ? '' : 's'} • P {meal.totalMacros.proteinG}g · C{' '}
-                  {meal.totalMacros.carbsG}g · F {meal.totalMacros.fatG}g
+                  {MEAL_EMOJI[meal.mealType]} {meal.mealType.toUpperCase()} • P{' '}
+                  {meal.totalMacros.proteinG}g · C {meal.totalMacros.carbsG}g · F{' '}
+                  {meal.totalMacros.fatG}g
                 </Text>
                 <View style={styles.metaBadges}>
                   <View style={styles.usdaPill}>
                     <Text style={styles.usdaPillText}>
-                      {Math.round(meal.groundedRatio * 100)}% USDA/OFF
+                      {Math.round(meal.groundedRatio * 100)}% USDA
                     </Text>
                   </View>
                   <View style={styles.tokenPill}>
                     <Text style={styles.tokenPillText}>
-                      {meal.tokensUsed === 0 ? '0 tokens' : `~${meal.tokensUsed} tok`}
+                      {meal.tokensUsed === 0 ? '⚡ 0 tokens' : `~${meal.tokensUsed} tok`}
                     </Text>
                   </View>
                 </View>
@@ -266,7 +289,7 @@ export const TodayScreen: React.FC<TodayScreenProps> = ({
                   <Ionicons
                     name="trash-outline"
                     size={16}
-                    color={COLORS.textMuted}
+                    color={COLORS.danger}
                     style={{ marginTop: 6 }}
                   />
                 </Pressable>
@@ -285,54 +308,75 @@ const styles = StyleSheet.create({
     backgroundColor: COLORS.bg,
   },
   content: {
-    padding: 16,
+    padding: 14,
     paddingBottom: 32,
     gap: 14,
   },
-  header: {
+  topBanner: {
+    backgroundColor: COLORS.primary,
+    borderRadius: 24,
+    padding: 16,
+    gap: 12,
+  },
+  bannerTopRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
+    gap: 8,
   },
-  brandRow: {
+  brandGroup: {
+    flex: 1,
+  },
+  brand: {
+    fontSize: 22,
+    fontWeight: '900',
+    color: '#FFFFFF',
+    letterSpacing: -0.5,
+  },
+  greeting: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: '#D1FAE5',
+    marginTop: 1,
+  },
+  bannerActions: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
   },
-  brand: {
-    fontSize: 25,
-    fontWeight: '900',
-    color: COLORS.text,
-    letterSpacing: -0.7,
-  },
-  miniStreak: {
-    backgroundColor: COLORS.coralSoft,
-    borderWidth: 1,
-    borderColor: COLORS.coralBorder,
+  streakBadge: {
+    backgroundColor: COLORS.coral,
     borderRadius: 99,
-    paddingHorizontal: 8,
-    paddingVertical: 2,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
   },
-  miniStreakText: {
-    fontSize: 11,
-    fontWeight: '800',
-    color: '#C2410C',
-  },
-  tagline: {
+  streakBadgeText: {
     fontSize: 12,
-    color: COLORS.textSecondary,
-    marginTop: 1,
+    fontWeight: '900',
+    color: '#FFFFFF',
   },
-  datePicker: {
+  logoutBtn: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: COLORS.surface,
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: COLORS.border,
-    paddingHorizontal: 6,
-    paddingVertical: 5,
-    gap: 6,
+    gap: 4,
+    backgroundColor: 'rgba(15, 23, 42, 0.25)',
+    borderRadius: 10,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+  },
+  logoutText: {
+    fontSize: 12,
+    fontWeight: '800',
+    color: '#FFFFFF',
+  },
+  dateBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    backgroundColor: 'rgba(255,255,255,0.16)',
+    borderRadius: 14,
+    paddingHorizontal: 10,
+    paddingVertical: 7,
   },
   dateArrow: {
     padding: 4,
@@ -342,14 +386,12 @@ const styles = StyleSheet.create({
   },
   dateLabel: {
     fontSize: 13,
-    fontWeight: '700',
-    color: COLORS.text,
-    minWidth: 58,
-    textAlign: 'center',
+    fontWeight: '800',
+    color: '#FFFFFF',
   },
   heroCard: {
     backgroundColor: COLORS.surface,
-    borderRadius: 22,
+    borderRadius: 24,
     padding: 18,
     alignItems: 'center',
     borderWidth: 1,
@@ -357,43 +399,36 @@ const styles = StyleSheet.create({
   },
   moodMessage: {
     fontSize: 13,
-    fontWeight: '600',
+    fontWeight: '700',
     color: COLORS.textSecondary,
     textAlign: 'center',
     marginTop: 10,
   },
   macrosRow: {
     flexDirection: 'row',
-    gap: 12,
+    gap: 8,
     width: '100%',
     marginTop: 14,
-    paddingTop: 14,
-    borderTopWidth: 1,
-    borderTopColor: COLORS.border,
   },
-  macroCol: {
+  macroTile: {
     flex: 1,
+    borderRadius: 14,
+    padding: 10,
     gap: 4,
-  },
-  macroTopRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'baseline',
   },
   macroLabel: {
     fontSize: 11,
-    fontWeight: '700',
-    color: COLORS.textSecondary,
+    fontWeight: '800',
   },
   macroValue: {
-    fontSize: 13,
-    fontWeight: '800',
+    fontSize: 16,
+    fontWeight: '900',
     color: COLORS.text,
   },
   macroTrack: {
     height: 7,
     borderRadius: 99,
-    backgroundColor: COLORS.surfaceSubtle,
+    backgroundColor: 'rgba(255,255,255,0.85)',
     overflow: 'hidden',
   },
   macroFill: {
@@ -402,15 +437,15 @@ const styles = StyleSheet.create({
   },
   macroGoal: {
     fontSize: 10,
-    color: COLORS.textMuted,
-    fontWeight: '600',
+    color: COLORS.textSecondary,
+    fontWeight: '700',
   },
   primaryCta: {
-    marginTop: 16,
+    marginTop: 14,
     width: '100%',
-    backgroundColor: COLORS.primary,
-    borderRadius: 14,
-    paddingVertical: 14,
+    backgroundColor: COLORS.coral,
+    borderRadius: 16,
+    paddingVertical: 15,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
@@ -423,39 +458,45 @@ const styles = StyleSheet.create({
   primaryCtaText: {
     color: '#FFFFFF',
     fontSize: 15,
-    fontWeight: '800',
+    fontWeight: '900',
   },
   sectionHeader: {
     flexDirection: 'row',
     justifyContent: 'space-between',
-    alignItems: 'baseline',
-    marginTop: 4,
+    alignItems: 'center',
+    marginTop: 2,
   },
   sectionTitle: {
     fontSize: 17,
-    fontWeight: '800',
+    fontWeight: '900',
     color: COLORS.text,
   },
+  countPill: {
+    backgroundColor: COLORS.indigoSoft,
+    paddingHorizontal: 10,
+    paddingVertical: 3,
+    borderRadius: 99,
+  },
   sectionCount: {
-    fontSize: 12,
-    fontWeight: '600',
-    color: COLORS.textMuted,
+    fontSize: 11,
+    fontWeight: '800',
+    color: COLORS.indigoDark,
   },
   emptyCard: {
     backgroundColor: COLORS.surface,
-    borderRadius: 18,
+    borderRadius: 20,
     padding: 24,
     alignItems: 'center',
-    borderWidth: 1,
-    borderColor: COLORS.primaryBorder,
+    borderWidth: 2,
+    borderColor: COLORS.coralBorder,
     borderStyle: 'dashed',
   },
   emptyEmoji: {
-    fontSize: 30,
+    fontSize: 32,
   },
   emptyTitle: {
-    fontSize: 15,
-    fontWeight: '800',
+    fontSize: 16,
+    fontWeight: '900',
     color: COLORS.text,
     marginTop: 8,
   },
@@ -468,7 +509,7 @@ const styles = StyleSheet.create({
   },
   mealCard: {
     backgroundColor: COLORS.surface,
-    borderRadius: 16,
+    borderRadius: 18,
     padding: 12,
     borderWidth: 1,
     borderColor: COLORS.border,
@@ -479,34 +520,35 @@ const styles = StyleSheet.create({
     gap: 12,
   },
   thumb: {
-    width: 54,
-    height: 54,
-    borderRadius: 12,
+    width: 56,
+    height: 56,
+    borderRadius: 14,
     backgroundColor: COLORS.surfaceSubtle,
   },
   thumbPlaceholder: {
-    width: 54,
-    height: 54,
-    borderRadius: 12,
-    backgroundColor: COLORS.primarySoft,
+    width: 56,
+    height: 56,
+    borderRadius: 14,
+    backgroundColor: COLORS.coralSoft,
     alignItems: 'center',
     justifyContent: 'center',
   },
   thumbEmoji: {
-    fontSize: 24,
+    fontSize: 26,
   },
   mealInfo: {
     flex: 1,
   },
   mealTitle: {
     fontSize: 15,
-    fontWeight: '700',
+    fontWeight: '800',
     color: COLORS.text,
   },
   mealSub: {
     fontSize: 11,
     color: COLORS.textSecondary,
     marginTop: 2,
+    fontWeight: '600',
   },
   metaBadges: {
     flexDirection: 'row',
@@ -515,37 +557,38 @@ const styles = StyleSheet.create({
   },
   usdaPill: {
     backgroundColor: COLORS.primarySoft,
-    paddingHorizontal: 7,
+    paddingHorizontal: 8,
     paddingVertical: 2,
-    borderRadius: 6,
+    borderRadius: 8,
   },
   usdaPillText: {
     fontSize: 10,
-    fontWeight: '700',
+    fontWeight: '800',
     color: COLORS.primaryDark,
   },
   tokenPill: {
-    backgroundColor: COLORS.surfaceSubtle,
-    paddingHorizontal: 7,
+    backgroundColor: COLORS.indigoLighter,
+    paddingHorizontal: 8,
     paddingVertical: 2,
-    borderRadius: 6,
+    borderRadius: 8,
   },
   tokenPillText: {
     fontSize: 10,
-    fontWeight: '700',
-    color: COLORS.textSecondary,
+    fontWeight: '800',
+    color: COLORS.indigoDark,
   },
   mealRight: {
     alignItems: 'flex-end',
   },
   mealKcal: {
-    fontSize: 18,
-    fontWeight: '800',
-    color: COLORS.text,
+    fontSize: 19,
+    fontWeight: '900',
+    color: COLORS.primaryDark,
   },
   mealKcalUnit: {
     fontSize: 10,
     color: COLORS.textMuted,
+    fontWeight: '700',
     marginTop: -2,
   },
 });

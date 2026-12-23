@@ -28,6 +28,11 @@ A simple, mobile-first calorie tracker built with **React Native (Expo + TypeScr
   - Projects **weeks, days, and estimated date to Goal Weight** (using `7,700 kcal/kg` / `3,500 kcal/lb`), plus quick weight check-ins.
   - Supports **Imperial (`lb / ft-in`)** and **Metric (`kg / cm`)**.
 
+## Live Free Web App
+
+CalPalX auto-deploys to **GitHub Pages** on every push to `main`:
+- **Live URL:** https://walterwhitevii.github.io/CalPalX/
+
 ## Quick Start
 
 ```bash

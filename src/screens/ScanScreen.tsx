@@ -14,6 +14,7 @@ import { Ionicons } from '@expo/vector-icons';
 import * as ImagePicker from 'expo-image-picker';
 import * as ImageManipulator from 'expo-image-manipulator';
 import { FoodItemRow } from '../components/FoodItemRow';
+import { getUploadQuotaStatus } from '../core/auth';
 import {
   buildScannedFoodItem,
   lookupBarcodeOpenFoodFacts,
@@ -32,14 +33,25 @@ import {
   MealType,
   NutritionPer100g,
   ScannedFoodItem,
+  UserAccount,
 } from '../types';
 
 type ScanMode = 'photo' | 'search' | 'barcode';
+export type MealSourceMethod = 'photo' | 'search' | 'barcode' | 'demo';
 
 interface ScanScreenProps {
   selectedDate: string;
+  account: UserAccount;
   llmSettings: LlmSettings;
-  onSaveMeal: (meal: MealEntry) => void;
+  onSaveMeal: (meal: MealEntry, sourceMethod: MealSourceMethod) => void;
+  onPhotoScanSuccess: (meta: {
+    tokensUsed: number;
+    groundedRatio: number;
+    mealTitle: string;
+    provider: string;
+    model: string;
+  }) => void;
+  onPhotoScanError: (errorMessage: string, provider: string, model: string) => void;
   onOpenSettings: () => void;
 }
 
@@ -60,8 +72,11 @@ function guessDefaultMealType(): MealType {
 
 export const ScanScreen: React.FC<ScanScreenProps> = ({
   selectedDate,
+  account,
   llmSettings,
   onSaveMeal,
+  onPhotoScanSuccess,
+  onPhotoScanError,
   onOpenSettings,
 }) => {
   const [mode, setMode] = useState<ScanMode>('photo');
@@ -70,6 +85,7 @@ export const ScanScreen: React.FC<ScanScreenProps> = ({
   const [photoUri, setPhotoUri] = useState<string | undefined>(undefined);
   const [items, setItems] = useState<ScannedFoodItem[]>([]);
   const [tokensUsed, setTokensUsed] = useState(0);
+  const [draftSource, setDraftSource] = useState<MealSourceMethod>('photo');
   const [scanNotes, setScanNotes] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -85,8 +101,16 @@ export const ScanScreen: React.FC<ScanScreenProps> = ({
   const localResults = useMemo(() => searchLocalFoods(searchQuery, 10), [searchQuery]);
   const totals = useMemo(() => sumMealTotals(items), [items]);
   const hasApiKey = llmSettings.apiKey.trim().length > 0;
+  const quota = useMemo(() => getUploadQuotaStatus(account), [account]);
 
   async function compressAndAnalyze(uri: string, fallbackBase64?: string | null) {
+    if (!quota.allowed) {
+      setErrorMsg(
+        `You have reached your ${quota.limit}-photo AI upload limit. Use 0-Token Search or Barcode above to keep logging meals for free.`
+      );
+      return;
+    }
+
     setBusy(true);
     setErrorMsg(null);
     setScanNotes(null);
@@ -118,20 +142,39 @@ export const ScanScreen: React.FC<ScanScreenProps> = ({
       setMealTitle(result.mealTitle);
       setItems(result.items);
       setTokensUsed(result.tokensUsed);
+      setDraftSource(result.usedDemoFallback ? 'demo' : 'photo');
       setScanNotes(
         result.notes ??
           `Analyzed via ${result.providerUsed} • ${result.tokensUsed} tokens • ${Math.round(
             result.groundedRatio * 100
           )}% USDA/OFF grounded`
       );
+
+      if (!result.usedDemoFallback) {
+        onPhotoScanSuccess({
+          tokensUsed: result.tokensUsed,
+          groundedRatio: result.groundedRatio,
+          mealTitle: result.mealTitle,
+          provider: llmSettings.provider,
+          model: llmSettings.model,
+        });
+      }
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'Failed to analyze photo.');
+      const msg = err instanceof Error ? err.message : 'Failed to analyze photo.';
+      setErrorMsg(msg);
+      onPhotoScanError(msg, llmSettings.provider, llmSettings.model);
     } finally {
       setBusy(false);
     }
   }
 
   async function handlePickPhoto(fromCamera: boolean) {
+    if (!quota.allowed) {
+      setErrorMsg(
+        `You have reached your ${quota.limit}-photo AI upload limit. Use 0-Token Search or Barcode above to keep logging meals for free.`
+      );
+      return;
+    }
     setErrorMsg(null);
     try {
       if (fromCamera) {
@@ -171,6 +214,7 @@ export const ScanScreen: React.FC<ScanScreenProps> = ({
       setMealTitle(demo.mealTitle);
       setItems(demo.items);
       setTokensUsed(0);
+      setDraftSource('demo');
       setPhotoUri(undefined);
       setScanNotes(demo.notes ?? null);
     } finally {
@@ -209,7 +253,7 @@ export const ScanScreen: React.FC<ScanScreenProps> = ({
         return;
       }
       await persistNutritionCache();
-      addNutritionEntry(found, 100);
+      addNutritionEntry(found, 100, 'barcode');
       setBarcodeInput('');
       setScanNotes(`Matched "${found.name}" via Open Food Facts (0 tokens)`);
     } finally {
@@ -217,7 +261,11 @@ export const ScanScreen: React.FC<ScanScreenProps> = ({
     }
   }
 
-  function addNutritionEntry(entry: NutritionPer100g, defaultGrams = 100) {
+  function addNutritionEntry(
+    entry: NutritionPer100g,
+    defaultGrams = 100,
+    source: MealSourceMethod = 'search'
+  ) {
     const item = buildScannedFoodItem({
       id: `item-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
       name: entry.name,
@@ -226,8 +274,11 @@ export const ScanScreen: React.FC<ScanScreenProps> = ({
       confidence: 0.98,
     });
     setItems((prev) => [...prev, item]);
-    if (items.length === 0 && mealTitle === 'Scanned Meal') {
-      setMealTitle(entry.name);
+    if (items.length === 0) {
+      setDraftSource(source);
+      if (mealTitle === 'Scanned Meal') {
+        setMealTitle(entry.name);
+      }
     }
   }
 
@@ -254,7 +305,7 @@ export const ScanScreen: React.FC<ScanScreenProps> = ({
       tokensUsed,
       groundedRatio: totals.groundedRatio,
     };
-    onSaveMeal(entry);
+    onSaveMeal(entry, draftSource);
     // Reset draft
     setItems([]);
     setPhotoUri(undefined);
@@ -307,6 +358,46 @@ export const ScanScreen: React.FC<ScanScreenProps> = ({
       {/* Mode 1: 1-Photo AI */}
       {mode === 'photo' && (
         <View style={[styles.card, SHADOW.card]}>
+          {/* Per-user 5-upload quota pill */}
+          <View
+            style={[
+              styles.quotaBanner,
+              !quota.allowed
+                ? styles.quotaBannerExhausted
+                : quota.isUnlimited
+                  ? styles.quotaBannerAdmin
+                  : styles.quotaBannerOk,
+            ]}
+          >
+            <Ionicons
+              name={quota.isUnlimited ? 'shield-checkmark' : quota.allowed ? 'images' : 'lock-closed'}
+              size={15}
+              color={
+                !quota.allowed
+                  ? COLORS.danger
+                  : quota.isUnlimited
+                    ? COLORS.info
+                    : COLORS.primaryDark
+              }
+            />
+            <Text
+              style={[
+                styles.quotaBannerText,
+                !quota.allowed
+                  ? { color: COLORS.danger }
+                  : quota.isUnlimited
+                    ? { color: COLORS.info }
+                    : { color: COLORS.primaryDark },
+              ]}
+            >
+              {quota.isUnlimited
+                ? `Admin Mode: Unlimited AI photo scans (${quota.used} used)`
+                : quota.allowed
+                  ? `Photo uploads left: ${quota.remaining} / ${quota.limit} (0-token search is unlimited)`
+                  : `Upload limit reached (${quota.used}/${quota.limit}). Use 0-Token Search or Barcode above!`}
+            </Text>
+          </View>
+
           <View style={styles.providerRow}>
             <Text style={styles.providerLabel}>
               {hasApiKey
@@ -324,18 +415,26 @@ export const ScanScreen: React.FC<ScanScreenProps> = ({
 
           <View style={styles.photoActions}>
             <Pressable
-              style={[styles.photoBtn, styles.photoBtnPrimary]}
+              style={[
+                styles.photoBtn,
+                styles.photoBtnPrimary,
+                (!quota.allowed || busy) && styles.disabledBtn,
+              ]}
               onPress={() => handlePickPhoto(true)}
-              disabled={busy}
+              disabled={busy || !quota.allowed}
             >
               <Ionicons name="camera" size={20} color="#FFFFFF" />
               <Text style={styles.photoBtnPrimaryText}>Take 1 Photo</Text>
             </Pressable>
 
             <Pressable
-              style={[styles.photoBtn, styles.photoBtnSecondary]}
+              style={[
+                styles.photoBtn,
+                styles.photoBtnSecondary,
+                (!quota.allowed || busy) && styles.disabledBtn,
+              ]}
               onPress={() => handlePickPhoto(false)}
-              disabled={busy}
+              disabled={busy || !quota.allowed}
             >
               <Ionicons name="images-outline" size={20} color={COLORS.text} />
               <Text style={styles.photoBtnSecondaryText}>Upload Photo</Text>
@@ -574,6 +673,31 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     alignItems: 'center',
     gap: 8,
+  },
+  quotaBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    borderRadius: 10,
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+  },
+  quotaBannerOk: {
+    backgroundColor: COLORS.primarySoft,
+  },
+  quotaBannerAdmin: {
+    backgroundColor: COLORS.infoSoft,
+  },
+  quotaBannerExhausted: {
+    backgroundColor: COLORS.dangerSoft,
+  },
+  quotaBannerText: {
+    flex: 1,
+    fontSize: 12,
+    fontWeight: '700',
+  },
+  disabledBtn: {
+    opacity: 0.45,
   },
   providerLabel: {
     flex: 1,

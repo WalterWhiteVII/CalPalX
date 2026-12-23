@@ -143,3 +143,63 @@ export interface PhotoScanResult {
   usedDemoFallback: boolean;
   notes?: string;
 }
+
+export type UserRole = 'user' | 'admin';
+
+export interface UserAccount {
+  email: string;
+  role: UserRole;
+  createdAt: number;
+  lastLoginAt: number;
+  lastActiveAt: number;
+  /** Number of live AI photo uploads consumed by this user */
+  uploadsUsed: number;
+  /** Per-user max AI photo uploads (defaults to 5; admins are unlimited) */
+  uploadLimit: number;
+  totalMealsLogged: number;
+  totalTokensUsed: number;
+}
+
+export interface OtpChallenge {
+  email: string;
+  code: string;
+  expiresAt: number;
+  attempts: number;
+  deliveryMode: 'emailjs' | 'instant_local';
+}
+
+export type UsageEventType = 'photo_scan' | 'photo_scan_error' | 'meal_logged' | 'login';
+
+export interface UsageEvent {
+  id: string;
+  timestamp: number;
+  date: string; // YYYY-MM-DD
+  userEmail: string;
+  type: UsageEventType;
+  provider?: string;
+  model?: string;
+  tokensUsed?: number;
+  groundedRatio?: number;
+  mealTitle?: string;
+  sourceMethod?: 'photo' | 'search' | 'barcode' | 'demo';
+  errorMessage?: string;
+}
+
+export interface AdminStatsSummary {
+  totalUsers: number;
+  activeUsersToday: number;
+  usersAtUploadLimit: number;
+  totalPhotoScans: number;
+  failedPhotoScans: number;
+  totalTokensUsed: number;
+  avgTokensPerScan: number;
+  avgGroundedRatio: number;
+  totalMealsLogged: number;
+  mealsByMethod: {
+    photo: number;
+    search: number;
+    barcode: number;
+    demo: number;
+  };
+  scansByModel: Record<string, { scans: number; tokens: number }>;
+}

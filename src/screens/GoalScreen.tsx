@@ -8,6 +8,7 @@ import {
   View,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import { getUploadQuotaStatus } from '../core/auth';
 import {
   ACTIVITY_MULTIPLIERS,
   cmToFtIn,
@@ -26,11 +27,13 @@ import {
   LlmProvider,
   LlmSettings,
   MetabolismSummary,
+  UserAccount,
   UserProfile,
   WeightLogEntry,
 } from '../types';
 
 interface GoalScreenProps {
+  account: UserAccount;
   profile: UserProfile;
   metabolism: MetabolismSummary;
   projection: GoalProjection;
@@ -39,11 +42,13 @@ interface GoalScreenProps {
   onUpdateProfile: (next: UserProfile) => void;
   onLogWeight: (entry: WeightLogEntry) => void;
   onUpdateLlmSettings: (next: LlmSettings) => void;
+  onSignOut: () => void;
 }
 
 const DEFICIT_PRESETS = [250, 500, 750];
 
 export const GoalScreen: React.FC<GoalScreenProps> = ({
+  account,
   profile,
   metabolism,
   projection,
@@ -52,8 +57,10 @@ export const GoalScreen: React.FC<GoalScreenProps> = ({
   onUpdateProfile,
   onLogWeight,
   onUpdateLlmSettings,
+  onSignOut,
 }) => {
   const isImperial = profile.unitSystem === 'imperial';
+  const quota = getUploadQuotaStatus(account);
   const [weightCheckIn, setWeightCheckIn] = useState(
     isImperial ? String(kgToLb(profile.currentWeightKg)) : String(profile.currentWeightKg)
   );
@@ -98,6 +105,31 @@ export const GoalScreen: React.FC<GoalScreenProps> = ({
       showsVerticalScrollIndicator={false}
     >
       <Text style={styles.screenTitle}>BMR, Goal & Free AI</Text>
+
+      {/* Signed-in Account Card */}
+      <View style={[styles.accountCard, SHADOW.card]}>
+        <View style={{ flex: 1 }}>
+          <View style={styles.accountRow}>
+            <Text style={styles.accountEmail} numberOfLines={1}>
+              {account.email}
+            </Text>
+            {account.role === 'admin' && (
+              <View style={styles.adminChip}>
+                <Text style={styles.adminChipText}>ADMIN</Text>
+              </View>
+            )}
+          </View>
+          <Text style={styles.accountSub}>
+            {quota.isUnlimited
+              ? `Unlimited AI photo scans (${quota.used} used)`
+              : `AI photo scans: ${quota.used} / ${quota.limit} used (${quota.remaining} left)`}
+          </Text>
+        </View>
+        <Pressable style={styles.signOutBtn} onPress={onSignOut}>
+          <Ionicons name="log-out-outline" size={16} color={COLORS.textSecondary} />
+          <Text style={styles.signOutText}>Switch</Text>
+        </Pressable>
+      </View>
 
       {/* Live Projection Card */}
       <View style={[styles.summaryCard, SHADOW.card]}>
@@ -439,6 +471,57 @@ const styles = StyleSheet.create({
     fontSize: 22,
     fontWeight: '900',
     color: COLORS.text,
+  },
+  accountCard: {
+    backgroundColor: COLORS.surface,
+    borderRadius: 16,
+    padding: 14,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+  },
+  accountRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  accountEmail: {
+    fontSize: 14,
+    fontWeight: '800',
+    color: COLORS.text,
+    flexShrink: 1,
+  },
+  adminChip: {
+    backgroundColor: COLORS.infoSoft,
+    paddingHorizontal: 7,
+    paddingVertical: 2,
+    borderRadius: 6,
+  },
+  adminChipText: {
+    fontSize: 10,
+    fontWeight: '800',
+    color: COLORS.info,
+  },
+  accountSub: {
+    fontSize: 12,
+    color: COLORS.textSecondary,
+    marginTop: 2,
+  },
+  signOutBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    backgroundColor: COLORS.surfaceSubtle,
+    borderRadius: 10,
+    paddingHorizontal: 11,
+    paddingVertical: 8,
+  },
+  signOutText: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: COLORS.textSecondary,
   },
   summaryCard: {
     backgroundColor: COLORS.surface,

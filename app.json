@@ -57,7 +57,14 @@
           "photosPermission": "Allow CalPalX to analyze meal photos from your library.",
           "cameraPermission": "Allow CalPalX to take a photo of your meal to calculate calories."
         }
-      ]
-    ]
+      ],
+      "expo-font"
+    ],
+    "extra": {
+      "eas": {
+        "projectId": "d79f6fbc-5d81-4e1d-8cac-e492521a49f9"
+      }
+    },
+    "owner": "walterwhite_7"
   }
 }

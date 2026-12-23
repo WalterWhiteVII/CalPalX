@@ -1,38 +1,55 @@
 export const COLORS = {
-  bg: '#F6F8FA',
+  bg: '#F4F7FB',
   surface: '#FFFFFF',
-  surfaceSubtle: '#EEF2F6',
+  surfaceSubtle: '#EEF2F8',
   border: '#E2E8F0',
   text: '#0F172A',
   textSecondary: '#475569',
   textMuted: '#94A3B8',
 
-  // Primary emerald accent (healthy deficit & clarity)
+  // Primary emerald-to-mint energy accent
   primary: '#059669',
+  primaryBright: '#10B981',
+  primaryTeal: '#14B8A6',
   primaryDark: '#047857',
   primarySoft: '#ECFDF5',
   primaryBorder: '#A7F3D0',
 
-  // Semantic accents
+  // Playful streak & semantic accents
+  coral: '#F97316',
+  coralSoft: '#FFF7ED',
+  coralBorder: '#FED7AA',
+
+  indigo: '#6366F1',
+  indigoSoft: '#EEF2FF',
+  indigoBorder: '#C7D2FE',
+
   info: '#2563EB',
   infoSoft: '#EFF6FF',
   amber: '#D97706',
   amberSoft: '#FFFBEB',
-  danger: '#DC2626',
-  dangerSoft: '#FEF2F2',
+  danger: '#E11D48',
+  dangerSoft: '#FFF1F2',
 
-  // Macro dots
-  protein: '#2563EB',
-  carbs: '#D97706',
-  fat: '#9333EA',
+  // Macro accents
+  protein: '#3B82F6',
+  carbs: '#F59E0B',
+  fat: '#A855F7',
 };
 
 export const SHADOW = {
   card: {
     shadowColor: '#0F172A',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.05,
-    shadowRadius: 8,
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.06,
+    shadowRadius: 12,
     elevation: 2,
+  },
+  cta: {
+    shadowColor: '#059669',
+    shadowOffset: { width: 0, height: 6 },
+    shadowOpacity: 0.22,
+    shadowRadius: 12,
+    elevation: 4,
   },
 };

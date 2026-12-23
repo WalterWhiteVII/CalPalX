@@ -10,12 +10,15 @@ import {
 import { Ionicons } from '@expo/vector-icons';
 import { CalorieRing } from '../components/CalorieRing';
 import { DeficitBanner } from '../components/DeficitBanner';
+import { GoalProgressTracker } from '../components/GoalProgressTracker';
 import { formatFriendlyDate, formatIsoDate } from '../core/metabolism';
+import { DailyMood, WeeklyProgressSummary, WeightJourney } from '../core/progress';
 import { COLORS, SHADOW } from '../theme/colors';
 import {
   DailyProgress,
   GoalProjection,
   MealEntry,
+  MealType,
   MetabolismSummary,
   UnitSystem,
 } from '../types';
@@ -27,11 +30,21 @@ interface TodayScreenProps {
   metabolism: MetabolismSummary;
   progress: DailyProgress;
   projection: GoalProjection;
+  weeklyProgress: WeeklyProgressSummary;
+  weightJourney: WeightJourney;
+  dailyMood: DailyMood;
   rollingAvgDeficit: { avgDeficit: number; daysLogged: number } | null;
   unitSystem: UnitSystem;
   onOpenScan: () => void;
   onDeleteMeal: (mealId: string) => void;
 }
+
+const MEAL_EMOJI: Record<MealType, string> = {
+  breakfast: '🍳',
+  lunch: '🥗',
+  dinner: '🍽️',
+  snack: '🍎',
+};
 
 function shiftIsoDate(isoDate: string, deltaDays: number): string {
   const [y, m, d] = isoDate.split('-').map(Number);
@@ -47,6 +60,9 @@ export const TodayScreen: React.FC<TodayScreenProps> = ({
   metabolism,
   progress,
   projection,
+  weeklyProgress,
+  weightJourney,
+  dailyMood,
   rollingAvgDeficit,
   unitSystem,
   onOpenScan,
@@ -54,6 +70,32 @@ export const TodayScreen: React.FC<TodayScreenProps> = ({
 }) => {
   const todayIso = formatIsoDate(new Date());
   const isToday = selectedDate === todayIso;
+
+  // Lightweight macro targets (30% protein, 40% carbs, 30% fat of daily target)
+  const proteinGoalG = Math.max(60, Math.round((metabolism.dailyTargetCalories * 0.3) / 4));
+  const carbsGoalG = Math.max(80, Math.round((metabolism.dailyTargetCalories * 0.4) / 4));
+  const fatGoalG = Math.max(35, Math.round((metabolism.dailyTargetCalories * 0.3) / 9));
+
+  const macroBars = [
+    {
+      label: 'Protein',
+      value: progress.macros.proteinG,
+      goal: proteinGoalG,
+      color: COLORS.protein,
+    },
+    {
+      label: 'Carbs',
+      value: progress.macros.carbsG,
+      goal: carbsGoalG,
+      color: COLORS.carbs,
+    },
+    {
+      label: 'Fat',
+      value: progress.macros.fatG,
+      goal: fatGoalG,
+      color: COLORS.fat,
+    },
+  ];
 
   return (
     <ScrollView
@@ -64,7 +106,14 @@ export const TodayScreen: React.FC<TodayScreenProps> = ({
       {/* Header + Date Selector */}
       <View style={styles.header}>
         <View>
-          <Text style={styles.brand}>CalPalX</Text>
+          <View style={styles.brandRow}>
+            <Text style={styles.brand}>CalPalX</Text>
+            {weeklyProgress.streakDays > 0 && (
+              <View style={styles.miniStreak}>
+                <Text style={styles.miniStreakText}>🔥 {weeklyProgress.streakDays}</Text>
+              </View>
+            )}
+          </View>
           <Text style={styles.tagline}>1-photo tracking · USDA grounded</Text>
         </View>
 
@@ -96,45 +145,56 @@ export const TodayScreen: React.FC<TodayScreenProps> = ({
         </View>
       </View>
 
-      {/* Hero Ring + Macros */}
+      {/* Hero Gradient Ring + Dynamic Mood + Macro Fill Bars */}
       <View style={[styles.heroCard, SHADOW.card]}>
         <CalorieRing
           intake={progress.intakeCalories}
           target={metabolism.dailyTargetCalories}
           remaining={progress.remainingCalories}
+          moodEmoji={dailyMood.emoji}
+          moodBadge={dailyMood.badge}
         />
 
+        <Text style={styles.moodMessage}>{dailyMood.message}</Text>
+
         <View style={styles.macrosRow}>
-          <View style={styles.macroPill}>
-            <View style={[styles.dot, { backgroundColor: COLORS.protein }]} />
-            <View>
-              <Text style={styles.macroValue}>{progress.macros.proteinG}g</Text>
-              <Text style={styles.macroLabel}>Protein</Text>
-            </View>
-          </View>
-
-          <View style={styles.macroPill}>
-            <View style={[styles.dot, { backgroundColor: COLORS.carbs }]} />
-            <View>
-              <Text style={styles.macroValue}>{progress.macros.carbsG}g</Text>
-              <Text style={styles.macroLabel}>Carbs</Text>
-            </View>
-          </View>
-
-          <View style={styles.macroPill}>
-            <View style={[styles.dot, { backgroundColor: COLORS.fat }]} />
-            <View>
-              <Text style={styles.macroValue}>{progress.macros.fatG}g</Text>
-              <Text style={styles.macroLabel}>Fat</Text>
-            </View>
-          </View>
+          {macroBars.map((m) => {
+            const fillPct = Math.min(100, Math.round((m.value / m.goal) * 100));
+            return (
+              <View key={m.label} style={styles.macroCol}>
+                <View style={styles.macroTopRow}>
+                  <Text style={styles.macroLabel}>{m.label}</Text>
+                  <Text style={styles.macroValue}>{m.value}g</Text>
+                </View>
+                <View style={styles.macroTrack}>
+                  <View
+                    style={[
+                      styles.macroFill,
+                      { width: `${Math.max(fillPct > 0 ? 6 : 0, fillPct)}%`, backgroundColor: m.color },
+                    ]}
+                  />
+                </View>
+                <Text style={styles.macroGoal}>/ {m.goal}g</Text>
+              </View>
+            );
+          })}
         </View>
 
-        <Pressable style={styles.primaryCta} onPress={onOpenScan}>
+        <Pressable
+          style={({ pressed }) => [styles.primaryCta, SHADOW.cta, pressed && styles.ctaPressed]}
+          onPress={onOpenScan}
+        >
           <Ionicons name="camera" size={20} color="#FFFFFF" />
           <Text style={styles.primaryCtaText}>Snap 1 Photo to Log Meal</Text>
         </Pressable>
       </View>
+
+      {/* Fun 7-Day Progress Bars, Streak Flame & Goal Weight Journey */}
+      <GoalProgressTracker
+        weekly={weeklyProgress}
+        journey={weightJourney}
+        unitSystem={unitSystem}
+      />
 
       {/* BMR, TDEE, Deficit & Time to Goal Weight */}
       <DeficitBanner
@@ -154,13 +214,16 @@ export const TodayScreen: React.FC<TodayScreenProps> = ({
       </View>
 
       {mealsForDay.length === 0 ? (
-        <View style={styles.emptyCard}>
-          <Ionicons name="restaurant-outline" size={32} color={COLORS.textMuted} />
-          <Text style={styles.emptyTitle}>No meals logged yet</Text>
+        <Pressable
+          style={({ pressed }) => [styles.emptyCard, pressed && styles.ctaPressed]}
+          onPress={onOpenScan}
+        >
+          <Text style={styles.emptyEmoji}>📸</Text>
+          <Text style={styles.emptyTitle}>Ready for your first meal?</Text>
           <Text style={styles.emptyBody}>
-            Snap one meal photo or use 0-token USDA search to track your daily deficit.
+            Tap here to snap 1 photo or use instant 0-token USDA search.
           </Text>
-        </View>
+        </Pressable>
       ) : (
         mealsForDay.map((meal) => (
           <View key={meal.id} style={[styles.mealCard, SHADOW.card]}>
@@ -169,7 +232,7 @@ export const TodayScreen: React.FC<TodayScreenProps> = ({
                 <Image source={{ uri: meal.photoUri }} style={styles.thumb} />
               ) : (
                 <View style={styles.thumbPlaceholder}>
-                  <Ionicons name="nutrition-outline" size={22} color={COLORS.primary} />
+                  <Text style={styles.thumbEmoji}>{MEAL_EMOJI[meal.mealType]}</Text>
                 </View>
               )}
 
@@ -178,7 +241,7 @@ export const TodayScreen: React.FC<TodayScreenProps> = ({
                   {meal.title}
                 </Text>
                 <Text style={styles.mealSub}>
-                  {meal.mealType.toUpperCase()} • {meal.items.length} item
+                  {MEAL_EMOJI[meal.mealType]} {meal.mealType.toUpperCase()} • {meal.items.length} item
                   {meal.items.length === 1 ? '' : 's'} • P {meal.totalMacros.proteinG}g · C{' '}
                   {meal.totalMacros.carbsG}g · F {meal.totalMacros.fatG}g
                 </Text>
@@ -231,11 +294,29 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     alignItems: 'center',
   },
+  brandRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
   brand: {
-    fontSize: 24,
+    fontSize: 25,
     fontWeight: '900',
     color: COLORS.text,
-    letterSpacing: -0.6,
+    letterSpacing: -0.7,
+  },
+  miniStreak: {
+    backgroundColor: COLORS.coralSoft,
+    borderWidth: 1,
+    borderColor: COLORS.coralBorder,
+    borderRadius: 99,
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+  },
+  miniStreakText: {
+    fontSize: 11,
+    fontWeight: '800',
+    color: '#C2410C',
   },
   tagline: {
     fontSize: 12,
@@ -268,39 +349,61 @@ const styles = StyleSheet.create({
   },
   heroCard: {
     backgroundColor: COLORS.surface,
-    borderRadius: 20,
+    borderRadius: 22,
     padding: 18,
     alignItems: 'center',
     borderWidth: 1,
     borderColor: COLORS.border,
   },
+  moodMessage: {
+    fontSize: 13,
+    fontWeight: '600',
+    color: COLORS.textSecondary,
+    textAlign: 'center',
+    marginTop: 10,
+  },
   macrosRow: {
     flexDirection: 'row',
-    justifyContent: 'space-around',
+    gap: 12,
     width: '100%',
-    marginTop: 16,
+    marginTop: 14,
     paddingTop: 14,
     borderTopWidth: 1,
     borderTopColor: COLORS.border,
   },
-  macroPill: {
+  macroCol: {
+    flex: 1,
+    gap: 4,
+  },
+  macroTopRow: {
     flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-  },
-  dot: {
-    width: 10,
-    height: 10,
-    borderRadius: 5,
-  },
-  macroValue: {
-    fontSize: 15,
-    fontWeight: '800',
-    color: COLORS.text,
+    justifyContent: 'space-between',
+    alignItems: 'baseline',
   },
   macroLabel: {
     fontSize: 11,
+    fontWeight: '700',
+    color: COLORS.textSecondary,
+  },
+  macroValue: {
+    fontSize: 13,
+    fontWeight: '800',
+    color: COLORS.text,
+  },
+  macroTrack: {
+    height: 7,
+    borderRadius: 99,
+    backgroundColor: COLORS.surfaceSubtle,
+    overflow: 'hidden',
+  },
+  macroFill: {
+    height: '100%',
+    borderRadius: 99,
+  },
+  macroGoal: {
+    fontSize: 10,
     color: COLORS.textMuted,
+    fontWeight: '600',
   },
   primaryCta: {
     marginTop: 16,
@@ -312,6 +415,10 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     gap: 8,
+  },
+  ctaPressed: {
+    opacity: 0.88,
+    transform: [{ scale: 0.99 }],
   },
   primaryCtaText: {
     color: '#FFFFFF',
@@ -336,18 +443,21 @@ const styles = StyleSheet.create({
   },
   emptyCard: {
     backgroundColor: COLORS.surface,
-    borderRadius: 16,
-    padding: 26,
+    borderRadius: 18,
+    padding: 24,
     alignItems: 'center',
     borderWidth: 1,
-    borderColor: COLORS.border,
+    borderColor: COLORS.primaryBorder,
     borderStyle: 'dashed',
+  },
+  emptyEmoji: {
+    fontSize: 30,
   },
   emptyTitle: {
     fontSize: 15,
-    fontWeight: '700',
+    fontWeight: '800',
     color: COLORS.text,
-    marginTop: 10,
+    marginTop: 8,
   },
   emptyBody: {
     fontSize: 13,
@@ -381,6 +491,9 @@ const styles = StyleSheet.create({
     backgroundColor: COLORS.primarySoft,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  thumbEmoji: {
+    fontSize: 24,
   },
   mealInfo: {
     flex: 1,

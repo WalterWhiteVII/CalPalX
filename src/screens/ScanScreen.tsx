@@ -56,10 +56,10 @@ interface ScanScreenProps {
 }
 
 const MEAL_TYPES: { id: MealType; label: string }[] = [
-  { id: 'breakfast', label: 'Breakfast' },
-  { id: 'lunch', label: 'Lunch' },
-  { id: 'dinner', label: 'Dinner' },
-  { id: 'snack', label: 'Snack' },
+  { id: 'breakfast', label: '🍳 Breakfast' },
+  { id: 'lunch', label: '🥗 Lunch' },
+  { id: 'dinner', label: '🍽️ Dinner' },
+  { id: 'snack', label: '🍎 Snack' },
 ];
 
 function guessDefaultMealType(): MealType {

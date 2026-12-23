@@ -19,6 +19,11 @@ import {
   DEFAULT_PROFILE,
   formatIsoDate,
 } from './src/core/metabolism';
+import {
+  buildWeeklyProgress,
+  calculateWeightJourney,
+  getDailyMood,
+} from './src/core/progress';
 import { DEFAULT_LLM_SETTINGS } from './src/core/photoAnalyzer';
 import { AdminScreen } from './src/screens/AdminScreen';
 import { AuthScreen } from './src/screens/AuthScreen';
@@ -122,6 +127,26 @@ export default function App() {
     const observed = rollingAvg && rollingAvg.daysLogged >= 3 ? rollingAvg.avgDeficit : undefined;
     return calculateGoalProjection(profile, observed);
   }, [profile, rollingAvg]);
+
+  const weeklyProgress = useMemo(
+    () => buildWeeklyProgress(meals, metabolism.dailyTargetCalories),
+    [meals, metabolism.dailyTargetCalories]
+  );
+
+  const weightJourney = useMemo(
+    () => calculateWeightJourney(profile.currentWeightKg, profile.goalWeightKg, weights),
+    [profile.currentWeightKg, profile.goalWeightKg, weights]
+  );
+
+  const dailyMood = useMemo(
+    () =>
+      getDailyMood(
+        progress.intakeCalories,
+        metabolism.dailyTargetCalories,
+        weeklyProgress.streakDays
+      ),
+    [progress.intakeCalories, metabolism.dailyTargetCalories, weeklyProgress.streakDays]
+  );
 
   function appendEvent(ev: UsageEvent) {
     setUsageEvents((prev) => {
@@ -325,6 +350,9 @@ export default function App() {
                     metabolism={metabolism}
                     progress={progress}
                     projection={projection}
+                    weeklyProgress={weeklyProgress}
+                    weightJourney={weightJourney}
+                    dailyMood={dailyMood}
                     rollingAvgDeficit={rollingAvg}
                     unitSystem={profile.unitSystem}
                     onOpenScan={() => setActiveTab('scan')}

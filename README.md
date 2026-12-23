@@ -37,6 +37,6 @@ npm run typecheck
 
 Open the **BMR & Goal** tab inside CalPalX and paste a free API key from any supported provider (saved locally on your device only):
 
-- **Google Gemini Free Tier** (Recommended): `gemini-2.5-flash` — get a free key at [aistudio.google.com/apikey](https://aistudio.google.com/apikey)
+- **Google Gemini Free Tier** (Recommended): `gemini-3.5-flash-lite` — get a free key at [aistudio.google.com/apikey](https://aistudio.google.com/apikey)
 - **Groq Vision Free Tier**: `meta-llama/llama-4-scout-17b-16e-instruct` — get a free key at [console.groq.com/keys](https://console.groq.com/keys)
 - **OpenRouter Free Models**: `google/gemini-2.0-flash-exp:free` — get a free key at [openrouter.ai/keys](https://openrouter.ai/keys)

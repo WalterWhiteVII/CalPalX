@@ -13,8 +13,8 @@ export const FREE_LLM_PROVIDERS: Record<LlmProvider, ProviderPreset> = {
   gemini: {
     id: 'gemini',
     label: 'Google Gemini (Free Tier)',
-    defaultModel: 'gemini-2.5-flash',
-    freeTierInfo: 'Best accuracy • Free API key at aistudio.google.com',
+    defaultModel: 'gemini-3.5-flash-lite',
+    freeTierInfo: 'Best accuracy & lowest tokens • Free API key at aistudio.google.com',
     keyUrl: 'https://aistudio.google.com/apikey',
   },
   groq: {
@@ -152,13 +152,9 @@ async function callGeminiVision(
 
   const generationConfig: Record<string, unknown> = {
     temperature: 0.1,
-    maxOutputTokens: 420,
+    maxOutputTokens: 600,
     responseMimeType: 'application/json',
   };
-  // Disable thinking tokens on Gemini 2.5 Flash to keep token usage ultra-low and fast
-  if (model.includes('2.5')) {
-    generationConfig.thinkingConfig = { thinkingBudget: 0 };
-  }
 
   const body = {
     contents: [

@@ -40,11 +40,17 @@ export async function loadAppState(): Promise<PersistedState> {
 
     const meals: MealEntry[] = mealsRaw ? (JSON.parse(mealsRaw) as MealEntry[]) : [];
     const weights: WeightLogEntry[] = weightsRaw ? (JSON.parse(weightsRaw) as WeightLogEntry[]) : [];
+    const DEPRECATED_GEMINI_MODELS = new Set(['gemini-2.5-flash', 'gemini-2.0-flash', 'gemini-1.5-flash']);
     const savedLlm = llmRaw ? (JSON.parse(llmRaw) as Partial<LlmSettings>) : null;
+    const resolvedModel =
+      savedLlm?.model && !DEPRECATED_GEMINI_MODELS.has(savedLlm.model.trim())
+        ? savedLlm.model
+        : DEFAULT_LLM_SETTINGS.model;
     const llmSettings: LlmSettings = savedLlm
       ? {
           ...DEFAULT_LLM_SETTINGS,
           ...savedLlm,
+          model: resolvedModel,
           apiKey: savedLlm.apiKey?.trim() ? savedLlm.apiKey : DEFAULT_LLM_SETTINGS.apiKey,
         }
       : DEFAULT_LLM_SETTINGS;
